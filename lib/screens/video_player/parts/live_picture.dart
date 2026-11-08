@@ -66,6 +66,7 @@ extension _VideoPlayerLivePictureMethods on VideoPlayerScreenState {
       currentPlayer,
       playing: currentPlayer.state.playing,
       onStalled: (why) => unawaited(_onLiveStalled(currentPlayer, stream, why)),
+      lead: liveBufferLead(),
     );
     // A merged channel's copy the preview was still checking: the check goes
     // on here, so a dead copy or an off-air clip still moves to the next one.
@@ -76,6 +77,8 @@ extension _VideoPlayerLivePictureMethods on VideoPlayerScreenState {
         session,
         since: copyWatchSince,
         onStuck: (next) => _moveToNextLiveVariant(currentPlayer, session, next, stream),
+        onEndedOnce: () => unawaited(_onLiveStalled(currentPlayer, stream, 'ended soon after it opened')),
+        lead: liveBufferLead(),
       );
     }
     _firstFrame.markReady();

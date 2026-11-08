@@ -846,6 +846,9 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
       );
     }
     await player.setProperty('stream-buffer-size', '${ringBytes ?? mpvDefaultStreamBufferBytes}');
+    // A live open writes its own buffer (Plebz, [applyLiveBuffer]); anything
+    // else plays on mpv's default, whatever a live channel before it left.
+    if (!widget.isLive) await applyLiveBuffer(player, live: false);
   }
 
   /// Open [videoUrl] on [player]: stream tuning → open → native subtitle style.

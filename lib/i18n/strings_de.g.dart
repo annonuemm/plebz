@@ -362,6 +362,10 @@ class _Translations$settings$de extends Translations$settings$en {
 	@override String get iptvPlayerBackend => 'Player für IPTV';
 	@override String get iptvPlayerSameAsFilms => 'Wie bei Filmen und Serien';
 	@override String get iptvPlayerBackendDescription => 'Alles andere nutzt den Player der Videowiedergabe';
+	@override String get liveTvBuffer => 'Live-Puffer';
+	@override String get liveTvBufferDescription => 'Überbrückt kurze Aussetzer, das Umschalten dauert dafür länger';
+	@override String get liveTvBufferOff => 'Aus';
+	@override String liveTvBufferSeconds({required Object seconds}) => '${seconds} Sekunden';
 	@override String get hardwareDecoding => 'Hardwaredekodierung';
 	@override String get playbackBuffer => 'Wiedergabepuffer';
 	@override String get playbackBufferAuto => 'Automatisch (empfohlen)';
@@ -4532,6 +4536,10 @@ extension on TranslationsDe {
 			'settings.iptvPlayerBackend' => 'Player für IPTV',
 			'settings.iptvPlayerSameAsFilms' => 'Wie bei Filmen und Serien',
 			'settings.iptvPlayerBackendDescription' => 'Alles andere nutzt den Player der Videowiedergabe',
+			'settings.liveTvBuffer' => 'Live-Puffer',
+			'settings.liveTvBufferDescription' => 'Überbrückt kurze Aussetzer, das Umschalten dauert dafür länger',
+			'settings.liveTvBufferOff' => 'Aus',
+			'settings.liveTvBufferSeconds' => ({required Object seconds}) => '${seconds} Sekunden',
 			'settings.hardwareDecoding' => 'Hardwaredekodierung',
 			'settings.playbackBuffer' => 'Wiedergabepuffer',
 			'settings.playbackBufferAuto' => 'Automatisch (empfohlen)',
@@ -4804,12 +4812,12 @@ extension on TranslationsDe {
 			'settings.appThemeVariant' => 'Design',
 			'settings.appThemeVariantStandard' => 'Original',
 			'settings.showLibraryPlaylistsTab' => 'Reiter „Wiedergabelisten“',
+			_ => null,
+		} ?? switch (path) {
 			'settings.showLibraryPlaylistsTabDescription' => 'Wiedergabelisten bleiben trotzdem erreichbar',
 			'settings.appThemeVariantGlas' => 'Glas',
 			'settings.appThemeVariantGlasDescription' => 'Glasflächen und schwebende Navigation',
 			'settings.appThemeVariantFlach' => 'Flach',
-			_ => null,
-		} ?? switch (path) {
 			'settings.appThemeVariantFlachDescription' => 'Wie Glas, aber flach, mit weißem Fokus',
 			'settings.flachAccent' => 'Akzentfarbe',
 			'settings.flachAccentDescription' => 'Für Fortschritt, gewählte Seite und Filter',
@@ -5318,12 +5326,12 @@ extension on TranslationsDe {
 			'videoControls.searchLanguages' => 'Sprachen suchen...',
 			'videoControls.skipIntro' => 'Intro überspringen',
 			'videoControls.skipCredits' => 'Abspann überspringen',
+			_ => null,
+		} ?? switch (path) {
 			'videoControls.nextEpisode' => 'Nächste Episode',
 			'videoControls.subtitleTrack' => ({required Object n}) => 'Spur ${n}',
 			'videoControls.subtitleFile' => ({required Object name}) => 'Untertitel ${name}',
 			'videoControls.forcedTrack' => ({required Object label}) => '${label} (Erzwungen)',
-			_ => null,
-		} ?? switch (path) {
 			'videoControls.osdSubtitlesOff' => 'Untertitel: Aus',
 			'videoControls.osdSubtitles' => ({required Object track}) => 'Untertitel: ${track}',
 			'videoControls.osdAudio' => ({required Object track}) => 'Audio: ${track}',
@@ -5832,12 +5840,12 @@ extension on TranslationsDe {
 			'explore.rows.platforms' => 'Deine ausgewählten Dienste',
 			'explore.status.airing' => 'Laufend',
 			'explore.status.ended' => 'Beendet',
+			_ => null,
+		} ?? switch (path) {
 			'explore.status.canceled' => 'Abgesetzt',
 			'explore.status.upcoming' => 'Demnächst',
 			'explore.episodeCount' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('de'))(n, one: '${n} Folge', other: '${n} Folgen', ), 
 			'explore.cast' => 'Besetzung',
-			_ => null,
-		} ?? switch (path) {
 			'explore.characters' => 'Charaktere',
 			'explore.addToWatchlist' => 'Zur Merkliste hinzufügen',
 			'explore.removeFromWatchlist' => 'Von Merkliste entfernen',
@@ -6346,12 +6354,12 @@ extension on TranslationsDe {
 			'downloads.episodesQueued' => ({required Object count}) => '${count} Episoden zum Download hinzugefügt',
 			'downloads.downloadDeleted' => 'Download gelöscht',
 			'downloads.deleteConfirm' => ({required Object title}) => '"${title}" von diesem Gerät löschen?',
+			_ => null,
+		} ?? switch (path) {
 			'downloads.deleteCollectionDownloads' => 'Downloads löschen',
 			'downloads.deleteCollectionDownloadsConfirm' => ({required Object title}) => 'Alle Downloads aus „${title}“ von diesem Gerät löschen?',
 			'downloads.collectionDownloadsDeleted' => 'Downloads gelöscht',
 			'downloads.cancelledDownloadTitle' => 'Abgebrochener Download',
-			_ => null,
-		} ?? switch (path) {
 			'downloads.cancelledDownloadMessage' => 'Dieser Download wurde abgebrochen. Was möchtest du tun?',
 			'downloads.allEpisodesAlreadyDownloaded' => 'Alle Episoden sind bereits heruntergeladen',
 			'downloads.resumeDownload' => 'Download fortsetzen',
@@ -6860,12 +6868,12 @@ extension on TranslationsDe {
 			'services.libraryFilter.modeWhitelist' => 'Zulassungsliste',
 			'services.libraryFilter.modeHintBlacklist' => 'Alle Mediatheken außer den unten markierten synchronisieren.',
 			'services.libraryFilter.modeHintWhitelist' => 'Nur die unten markierten Mediatheken synchronisieren.',
+			_ => null,
+		} ?? switch (path) {
 			'services.libraryFilter.libraries' => 'Mediatheken',
 			'services.libraryFilter.noLibraries' => 'Keine Mediatheken verfügbar',
 			'services.tmdb.title' => 'TMDB',
 			'services.tmdb.hubSubtitle' => 'Ergänzt Logos und Beschreibungen',
-			_ => null,
-		} ?? switch (path) {
 			'services.tmdb.enabled' => 'Fehlendes von TMDB ergänzen',
 			'services.tmdb.enabledDescription' => 'Logos und Beschreibungen, die dem Server fehlen',
 			'services.tmdb.apiKey' => 'API-Schlüssel',

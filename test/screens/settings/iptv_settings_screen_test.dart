@@ -301,5 +301,8 @@ void main() {
 
     expect(find.text(t.settings.liveTv), findsOneWidget);
     expect(find.text(t.settings.liveTvDefaultFavorites), findsOneWidget);
+    // mpv plays live channels off Android: the live buffer is offered, off.
+    expect(find.text(t.settings.liveTvBuffer), findsOneWidget);
+    expect(find.text('${t.settings.liveTvBufferOff} · ${t.settings.liveTvBufferDescription}'), findsOneWidget);
   });
 }

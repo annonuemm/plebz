@@ -757,6 +757,18 @@ class Translations$settings$en {
 	/// en: 'Everything else uses the Video Playback player'
 	String get iptvPlayerBackendDescription => 'Everything else uses the Video Playback player';
 
+	/// en: 'Live buffer'
+	String get liveTvBuffer => 'Live buffer';
+
+	/// en: 'Bridges short dropouts, but switching channels takes longer'
+	String get liveTvBufferDescription => 'Bridges short dropouts, but switching channels takes longer';
+
+	/// en: 'Off'
+	String get liveTvBufferOff => 'Off';
+
+	/// en: '${seconds} seconds'
+	String liveTvBufferSeconds({required Object seconds}) => '${seconds} seconds';
+
 	/// en: 'Hardware Decoding'
 	String get hardwareDecoding => 'Hardware Decoding';
 
@@ -10760,6 +10772,10 @@ extension on Translations {
 			'settings.iptvPlayerBackend' => 'Player for IPTV',
 			'settings.iptvPlayerSameAsFilms' => 'Same as films and shows',
 			'settings.iptvPlayerBackendDescription' => 'Everything else uses the Video Playback player',
+			'settings.liveTvBuffer' => 'Live buffer',
+			'settings.liveTvBufferDescription' => 'Bridges short dropouts, but switching channels takes longer',
+			'settings.liveTvBufferOff' => 'Off',
+			'settings.liveTvBufferSeconds' => ({required Object seconds}) => '${seconds} seconds',
 			'settings.hardwareDecoding' => 'Hardware Decoding',
 			'settings.hardwareDecodingDescription' => '',
 			'settings.playbackBuffer' => 'Playback Buffer',
@@ -11023,12 +11039,12 @@ extension on Translations {
 			'settings.scopeAspectRatio' => 'Aspect Ratio',
 			'settings.scopeSyncOffsets' => 'Audio and subtitle sync',
 			'settings.playerScopeOff' => 'Don\'t save',
+			_ => null,
+		} ?? switch (path) {
 			'settings.playerScopeGlobal' => 'Everywhere',
 			'settings.playerScopeLibrary' => 'Per library',
 			'settings.playerScopeTitle' => 'Per show or movie',
 			'settings.exportDialogTitle' => 'Export Plebz settings',
-			_ => null,
-		} ?? switch (path) {
 			'settings.useSystemTvKeyboard' => 'Device keyboard',
 			'settings.useSystemTvKeyboardDescription' => 'Turn off if it doesn\'t appear',
 			'settings.backToRowStart' => 'Back to row start',
@@ -11537,12 +11553,12 @@ extension on Translations {
 			'videoControls.qualityOriginal' => 'Original',
 			'videoControls.qualityPresetLabel' => ({required Object resolution, required Object bitrate}) => '${resolution}p ${bitrate} Mbps',
 			'videoControls.transcodeUnavailableFallback' => 'Transcoding unavailable — playing original quality',
+			_ => null,
+		} ?? switch (path) {
 			'videoControls.subtitleUnavailableFallback' => 'Selected subtitles could not be loaded — continuing without subtitles',
 			'videoControls.pipButton' => 'Picture-in-Picture mode',
 			'videoControls.aspectRatioButton' => 'Aspect ratio',
 			'videoControls.ambientLighting' => 'Ambient lighting',
-			_ => null,
-		} ?? switch (path) {
 			'videoControls.fullscreenButton' => 'Enter fullscreen',
 			'videoControls.exitFullscreenButton' => 'Exit fullscreen',
 			'videoControls.alwaysOnTopButton' => 'Always on top',
@@ -12051,12 +12067,12 @@ extension on Translations {
 			'startup.detailsCopied' => 'Details copied to clipboard',
 			'startup.uploadDetails' => 'Upload details',
 			'startup.repairStorage' => 'Repair storage',
+			_ => null,
+		} ?? switch (path) {
 			'startup.repairTitle' => 'Repair stored data?',
 			'startup.repairBodyCommon' => 'Plebz\'s settings file is damaged and cannot be read. Repairing resets every setting to its default.',
 			'startup.repairBodyOneCredential' => 'One saved sign-in is damaged and cannot be read. Repairing removes just that one; your other settings are left alone.',
 			'startup.repairBodySignInsKept' => 'Your servers and profiles should stay signed in.',
-			_ => null,
-		} ?? switch (path) {
 			'startup.repairBodySignInsLost' => 'The key protecting your saved sign-ins cannot be recovered from this file, so you will have to sign in to every server and profile again. Nothing on your media server is affected.',
 			'startup.repairBodySessionsUncertain' => 'Trackers (MAL, AniList, Simkl, Trakt) and Seerr are stored separately and may or may not survive. Plebz will tell you exactly what it kept.',
 			'startup.repairConfirm' => 'Repair',
@@ -12565,12 +12581,12 @@ extension on Translations {
 			'watchTogether.notices.stoppedMedia' => ({required Object name}) => '${name} stopped the video',
 			'watchTogether.notices.mediaStopped' => 'The video stopped',
 			'watchTogether.notices.waitingFor' => ({required Object name}) => 'Waiting for ${name}...',
+			_ => null,
+		} ?? switch (path) {
 			'watchTogether.notices.waitingForSomeone' => 'Waiting for someone to catch up...',
 			'watchTogether.notices.finished' => 'Finished',
 			'watchTogether.notices.hostChangedTo' => ({required Object name}) => '${name} is now the host',
 			'watchTogether.notices.youAreNowHost' => 'You are now the host',
-			_ => null,
-		} ?? switch (path) {
 			'watchTogether.notices.joined' => ({required Object name}) => '${name} joined',
 			'watchTogether.notices.left' => ({required Object name}) => '${name} left',
 			'watchTogether.notices.controlRefused' => 'Only the host can control playback',
@@ -13079,12 +13095,12 @@ extension on Translations {
 			'seerr.shelfUpcomingShows' => 'Coming soon',
 			'seerr.shelfTopRatedShows' => 'Best rated series',
 			'seerr.shelfAvailableMovies' => 'Something new for a change - Films',
+			_ => null,
+		} ?? switch (path) {
 			'seerr.shelfAvailableShows' => 'Something new for a change - Series',
 			'seerr.shelfEverything' => 'Everything',
 			'services.title' => 'Services',
 			'services.hubSubtitle' => 'Request new titles and fill in logos and descriptions.',
-			_ => null,
-		} ?? switch (path) {
 			'services.integrations' => 'Integrations',
 			'services.notConnected' => 'Not connected',
 			'services.connectedAs' => ({required Object username}) => 'Connected as @${username}',

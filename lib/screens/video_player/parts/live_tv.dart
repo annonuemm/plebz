@@ -479,6 +479,7 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
   Future<void> _setLiveStreamOptions(Player player, {LiveTvPlaybackSession? session, LiveTvChannel? channel}) async {
     await player.setProperty('force-seekable', 'no');
     await applyLiveStreamProbing(player, session ?? _live.session);
+    await applyLiveBuffer(player, live: true);
     final target = channel ?? _currentLiveChannel;
     _liveDecodeGuard.prepare(target, await applyLiveDecodeMode(player, target));
   }
@@ -494,13 +495,19 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
         ..disarm();
       return;
     }
-    _liveDecodeGuard.armForOpen(player, onStuck: (channel) => unawaited(_reopenLiveInSoftware(player, channel)));
+    _liveDecodeGuard.armForOpen(
+      player,
+      onStuck: (channel) => unawaited(_reopenLiveInSoftware(player, channel)),
+      lead: liveBufferLead(),
+    );
   }
 
   /// Right before a live open: watch a merged channel's copy for one that
   /// never shows a frame or plays an off-air clip, and move on to the next
-  /// copy (Plebz). Only at the live edge — an archive is reached through a
-  /// copy of its own, and is a file with a length.
+  /// copy (Plebz). A copy that ends soon after its open is opened again once
+  /// first, the way a stalled stream is: a dropped connection is no reason to
+  /// leave a copy that works. Only at the live edge — an archive is reached
+  /// through a copy of its own, and is a file with a length.
   void _armLiveVariantFallback(Player player, LiveTvPlaybackSession? session, {required bool timeShifted}) {
     if (timeShifted || session == null) {
       _liveVariantFallback.disarm();
@@ -511,6 +518,8 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       player,
       session,
       onStuck: (next) => _moveToNextLiveVariant(player, session, next, stream),
+      onEndedOnce: () => unawaited(_onLiveStalled(player, stream, 'ended soon after it opened')),
+      lead: liveBufferLead(),
     );
   }
 
@@ -551,6 +560,7 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
       player,
       playing: player.state.playing,
       onStalled: (why) => unawaited(_onLiveStalled(player, stream, why)),
+      lead: liveBufferLead(),
     );
   }
 
@@ -558,7 +568,8 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
   /// channel is opened again on the same copy, as a zap away and back would;
   /// a server's channel goes through its own recovery, which re-tunes it. A
   /// channel that keeps stopping is left to the viewer after
-  /// [maxLiveStallReopens] tries: Play tries again.
+  /// [maxLiveStallReopens] tries: Play tries again — or, for a merged
+  /// playlist channel, its next copy is tried.
   Future<void> _onLiveStalled(Player currentPlayer, int stream, String why) async {
     if (!mounted || _shuttingDown || _isExiting.value || player != currentPlayer) return;
     if (_live.streamGeneration != stream || _hasFatalPlaybackError || _live.retrying) return;
@@ -566,6 +577,15 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
     // A transition in flight opens a stream of its own, which is watched anew.
     if (session == null || _transitionGate.transition != PlaybackTransition.idle) return;
     if (!_liveStallBudget.take(DateTime.now())) {
+      final next = session is IptvPlaybackSession ? nextLiveVariant(session) : null;
+      if (next != null) {
+        appLogger.w('Live TV: stream $why again — trying copy ${next + 1}');
+        _liveStallBudget.reset();
+        final key = session.copyMemoryKey;
+        if (key != null) LiveCopyMemory.remember(key, next);
+        unawaited(_switchLiveVariant(next));
+        return;
+      }
       appLogger.w('Live TV: stream $why again — leaving it to the viewer');
       _live.retryFailed = true;
       showGlobalErrorSnackBar(t.messages.liveStreamInterrupted);

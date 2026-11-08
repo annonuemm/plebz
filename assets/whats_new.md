@@ -13,6 +13,12 @@ Only the build number in the heading makes a section visible; a draft
 without one stays hidden in the app.
 -->
 
+## 1.46.0 (Build 974)
+
+### Live-TV
+- Bei einem kurzen Aussetzer bleibt ein Sender mit mehreren Quellen jetzt auf seiner Quelle und verbindet sich neu. Erst wenn sie kurz darauf wieder abbricht, wechselt Plebz zur nächsten.
+- Neu unter Live-TV → Player: „Live-Puffer“. Plebz lädt vor dem Start 2, 4 oder 8 Sekunden vor und überbrückt so kurze Aussetzer. Das Umschalten dauert dafür etwas länger. Ab Werk aus.
+
 ## 1.45.0 (Build 971)
 
 ### Mediathek

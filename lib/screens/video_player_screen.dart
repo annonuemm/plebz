@@ -84,6 +84,7 @@ import '../services/preferred_audio_device.dart';
 import '../services/scoped_player_prefs.dart';
 import '../services/iptv/iptv_live_tv_source.dart' show IptvPlaybackSession;
 import '../services/iptv/iptv_stream_probing.dart';
+import '../services/live_buffer.dart';
 import '../services/live_picture_handover.dart';
 import '../services/live_software_decode.dart';
 import '../services/live_stall_guard.dart';

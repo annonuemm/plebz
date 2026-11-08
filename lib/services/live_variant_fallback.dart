@@ -22,7 +22,10 @@ import 'playback_open_outcome.dart';
 //   finished HLS playlist). It shows a picture, then ends and stands still.
 //
 // A channel never ends, so a copy that ends within [offAirClipLimit] of its
-// open is a clip, whatever the player. Where the player can tell sooner, the
+// open is a clip, whatever the player — unless it is a stream that dropped:
+// an owner that can reopen the copy is asked to once ([armForOpen]'s
+// onEndedOnce), and only a copy that ends again soon after is moved past. A
+// clip plays again and ends again; a dropped connection plays on. Where the player can tell sooner, the
 // copy is moved past at once: ExoPlayer knows whether an HLS playlist is
 // still growing; for mpv a short length on a file with a length of its own
 // will do (a live HLS playlist reports its few seconds of window as a length
@@ -124,10 +127,18 @@ class LiveVariantFallbackGuard {
   /// a copy's end still says it was one.
   static const Duration offAirClipLimit = Duration(seconds: 60);
 
+  /// How close together two ends of the same copy have to come for the
+  /// second to say it is a clip played again, not a stream that dropped
+  /// twice a while apart: a clip's length, the reopen and its load.
+  static const Duration repeatEndWindow = Duration(seconds: 90);
+
   final Duration patience;
   final Future<LiveFileShape> Function(Player player) _readShape;
 
   _Watch? _watch;
+
+  /// The copy whose end was last answered with a reopen, and when.
+  ({String copy, DateTime at})? _lastEnd;
 
   /// Whether a copy is being watched: no frame yet, or still young enough
   /// that its end would make it a clip.
@@ -144,18 +155,28 @@ class LiveVariantFallbackGuard {
   /// A load that fails is the player's recovery to handle where it has one
   /// (the full screen moves on to the next copy by itself); [moveOnFailure]
   /// is for an owner without one — the guide's preview.
+  ///
+  /// [onEndedOnce] is for an owner that can open the same copy again: a copy
+  /// that ends young is handed to it the first time, as a stream that may
+  /// have dropped, and moved past only when it ends again within
+  /// [repeatEndWindow]. Without it every young end moves on.
+  ///
+  /// [lead] is the live buffer ([LiveBufferSize], Plebz), added to [patience]:
+  /// stream held back on purpose is no sign of a dead copy.
   void armForOpen(
     Player player,
     LiveTvPlaybackSession session, {
     required void Function(int next) onStuck,
     bool moveOnFailure = false,
+    void Function()? onEndedOnce,
+    Duration lead = Duration.zero,
   }) {
     disarm();
     final next = nextLiveVariant(session);
     if (next == null) return;
 
     final outcome = PlaybackOpenOutcome.arm(player);
-    final watch = _Watch(DateTime.now(), player, session, next, onStuck, outcome: outcome);
+    final watch = _Watch(DateTime.now(), player, session, next, onStuck, outcome: outcome, onEndedOnce: onEndedOnce);
     _watch = watch;
     // The open resets the length to zero; only what its own file reports
     // counts. mpv marks the file's start; ExoPlayer only its load.
@@ -182,9 +203,10 @@ class LiveVariantFallbackGuard {
         }
       }),
     );
-    watch.timer = Timer(patience, () {
+    final wait = patience + lead;
+    watch.timer = Timer(wait, () {
       if (outcome.isSettled) return;
-      _moveOn(watch, 'showed no picture after ${patience.inSeconds}s');
+      _moveOn(watch, 'showed no picture after ${wait.inSeconds}s');
     });
   }
 
@@ -197,12 +219,14 @@ class LiveVariantFallbackGuard {
     LiveTvPlaybackSession session, {
     required DateTime since,
     required void Function(int next) onStuck,
+    void Function()? onEndedOnce,
+    Duration lead = Duration.zero,
   }) {
     disarm();
     final next = nextLiveVariant(session);
     if (next == null) return;
 
-    final watch = _Watch(since, player, session, next, onStuck)..started = true;
+    final watch = _Watch(since, player, session, next, onStuck, onEndedOnce: onEndedOnce)..started = true;
     _watch = watch;
     _listen(watch);
     if (player.state.completed) {
@@ -217,10 +241,11 @@ class LiveVariantFallbackGuard {
           if (identical(_watch, watch) && !watch.framed) _settleAfterFrame(watch);
         }),
       );
-      final left = patience - DateTime.now().difference(since);
+      final wait = patience + lead;
+      final left = wait - DateTime.now().difference(since);
       watch.timer = Timer(left > _leastPatience ? left : _leastPatience, () {
         if (watch.framed) return;
-        _moveOn(watch, 'showed no picture after ${patience.inSeconds}s');
+        _moveOn(watch, 'showed no picture after ${wait.inSeconds}s');
       });
     }
     unawaited(_checkLength(watch, player.state.duration));
@@ -274,13 +299,32 @@ class LiveVariantFallbackGuard {
   }
 
   /// The copy's stream ended. A channel never does; one that ends this soon
-  /// after its open was a clip.
+  /// after its open was a clip — or a stream that dropped, which the owner
+  /// can tell apart by opening it again ([armForOpen]'s onEndedOnce).
   void _onEnded(_Watch watch) {
     if (!identical(_watch, watch)) return;
-    final age = DateTime.now().difference(watch.since);
+    final now = DateTime.now();
+    final age = now.difference(watch.since);
     if (age > offAirClipLimit) return;
-    _moveOn(watch, 'ended ${age.inSeconds}s after it opened — an off-air clip');
+    final reopen = watch.onEndedOnce;
+    final copy = _copyKey(watch);
+    final last = _lastEnd;
+    final endedJustBefore = last != null && last.copy == copy && now.difference(last.at) <= repeatEndWindow;
+    if (reopen == null || endedJustBefore) {
+      _lastEnd = null;
+      _moveOn(watch, 'ended ${age.inSeconds}s after it opened${endedJustBefore ? ' again' : ''} — an off-air clip');
+      return;
+    }
+    _lastEnd = (copy: copy, at: now);
+    _release(watch);
+    appLogger.i('Live TV: ${_copy(watch)} ended ${age.inSeconds}s after it opened — opening it again');
+    reopen();
   }
+
+  /// Which copy of which channel [watch] plays, to know it again on the
+  /// reopen's watch.
+  static String _copyKey(_Watch watch) =>
+      '${watch.session.copyMemoryKey ?? identityHashCode(watch.session)}#${watch.session.variantIndex}';
 
   /// The copy showed a frame: it stays watched until it is old enough that
   /// its end would no longer say it was a clip.
@@ -343,13 +387,16 @@ class LiveVariantFallbackGuard {
 }
 
 class _Watch {
-  _Watch(this.since, this.player, this.session, this.next, this.onStuck, {this.outcome});
+  _Watch(this.since, this.player, this.session, this.next, this.onStuck, {this.outcome, this.onEndedOnce});
 
   final DateTime since;
   final Player player;
   final LiveTvPlaybackSession session;
   final int next;
   final void Function(int next) onStuck;
+
+  /// The owner's reopen of the same copy, for a first young end.
+  final void Function()? onEndedOnce;
 
   /// The open's own first-frame signal; null for a copy taken up mid-open,
   /// whose first frame is read from the player.

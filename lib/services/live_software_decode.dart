@@ -144,7 +144,14 @@ class LiveSoftwareDecodeGuard {
   /// Called right before the open [prepare] described, so the open's own
   /// start-file delimits what is watched. Only a guarded open is watched;
   /// anything else ends a watch still running.
-  void armForOpen(Player player, {required void Function(LiveTvChannel channel) onStuck}) {
+  ///
+  /// [lead] is the live buffer ([LiveBufferSize], Plebz): stream held back on
+  /// purpose before the first frame, which a decoder is not to blame for.
+  void armForOpen(
+    Player player, {
+    required void Function(LiveTvChannel channel) onStuck,
+    Duration lead = Duration.zero,
+  }) {
     final prepared = _prepared;
     _prepared = null;
     disarm();
@@ -161,7 +168,7 @@ class LiveSoftwareDecodeGuard {
     unawaited(
       outcome.fileLoaded.then((loaded) {
         if (!loaded || !identical(_watch, watch) || outcome.isSettled) return;
-        watch.timer = Timer(patience, () => unawaited(_check(player, watch, prepared.channel, onStuck)));
+        watch.timer = Timer(patience + lead, () => unawaited(_check(player, watch, prepared.channel, onStuck)));
       }),
     );
   }

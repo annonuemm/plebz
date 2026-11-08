@@ -123,6 +123,21 @@ void main() {
       });
     });
 
+    test('a live buffer holding the stream back is no decoder fault', () {
+      fakeAsync((async) {
+        final stuck = <LiveTvChannel>[];
+        guardWithCache(3.2)
+          ..prepare(channel, LiveDecodeMode.guarded)
+          ..armForOpen(player, onStuck: stuck.add, lead: const Duration(seconds: 8));
+        player.load();
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 15));
+        expect(stuck, isEmpty);
+        async.elapse(const Duration(seconds: 2));
+        expect(stuck, hasLength(1));
+      });
+    });
+
     test('a frame within the patience ends the watch', () {
       fakeAsync((async) {
         final stuck = <LiveTvChannel>[];

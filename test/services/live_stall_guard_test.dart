@@ -99,6 +99,20 @@ void main() {
       });
     });
 
+    test('a live buffer filling up again is given its time', () {
+      fakeAsync((async) {
+        final player = _player();
+        final stalls = <String>[];
+        LiveStallGuard().armForOpen(player, playing: true, onStalled: stalls.add, lead: const Duration(seconds: 8));
+        player.started.add(null);
+        _play(async, player, 30);
+        async.elapse(const Duration(seconds: 17));
+        expect(stalls, isEmpty);
+        async.elapse(const Duration(seconds: 2));
+        expect(stalls.single, contains('stood still for 18s'));
+      });
+    });
+
     test('a stream that reported its end is reopened sooner', () {
       fakeAsync((async) {
         final player = _player();

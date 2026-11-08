@@ -223,6 +223,7 @@ class _LiveTvSettings extends StatelessWidget {
         ...livePictureSettingPrefs,
         SettingsService.useExoPlayer,
         PlebzPrefs.iptvPlayerBackend,
+        PlebzPrefs.liveTvBuffer,
         SettingsService.matchContentFrameRate,
         SettingsService.tunneledPlayback,
       ],
@@ -232,6 +233,12 @@ class _LiveTvSettings extends StatelessWidget {
         final exoInUse =
             Platform.isAndroid &&
             (svc.read(SettingsService.useExoPlayer) || (hasIptv && svc.useExoPlayerFor(iptv: true)));
+        // The live buffer is mpv's: hidden where every live channel plays on
+        // ExoPlayer — a server's on the films' player, IPTV on its own.
+        final mpvPlaysLive =
+            !Platform.isAndroid ||
+            !svc.read(SettingsService.useExoPlayer) ||
+            (hasIptv && !svc.useExoPlayerFor(iptv: true));
         // Display switching is for a television on HDMI (see the Playback page).
         final androidTv = Platform.isAndroid && PlatformDetector.isTvDevice();
         // Built as plain rows: a hidden row as an empty child would bend the
@@ -247,6 +254,14 @@ class _LiveTvSettings extends StatelessWidget {
                 for (final choice in IptvPlayerChoice.values)
                   DialogOption(value: choice, title: _playerChoiceLabel(choice)),
               ],
+            ),
+          if (mpvPlaysLive)
+            SettingSelectionTile<LiveBufferSize>(
+              pref: PlebzPrefs.liveTvBuffer,
+              icon: Symbols.hourglass_top_rounded,
+              title: t.settings.liveTvBuffer,
+              subtitleBuilder: (size) => '${_bufferLabel(size)} · ${t.settings.liveTvBufferDescription}',
+              options: [for (final size in LiveBufferSize.values) DialogOption(value: size, title: _bufferLabel(size))],
             ),
           ...livePictureSettingTiles(),
           if (androidTv && svc.read(SettingsService.matchContentFrameRate))
@@ -293,6 +308,10 @@ class _LiveTvSettings extends StatelessWidget {
       },
     );
   }
+
+  static String _bufferLabel(LiveBufferSize size) => size == LiveBufferSize.off
+      ? t.settings.liveTvBufferOff
+      : t.settings.liveTvBufferSeconds(seconds: size.lead.inSeconds);
 
   static String _playerChoiceLabel(IptvPlayerChoice choice) => switch (choice) {
     IptvPlayerChoice.sameAsFilms => t.settings.iptvPlayerSameAsFilms,

@@ -24,6 +24,25 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     // failed HLS open into an ANR. A new open resets the latch.
     if (_hasFatalPlaybackError) return;
 
+    // A merged playlist channel's copy that was showing its picture and then
+    // broke off (Plebz): a dropped connection, not a dead copy. It is opened
+    // again like a stalled stream, and the next copy only gets its turn when
+    // this one keeps breaking ([_onLiveStalled]). A copy that fails before
+    // its first frame still moves on at once, below.
+    final currentPlayer = player;
+    final liveSession = _live.session;
+    if (widget.isLive &&
+        err.cause != PlayerError.audioOutputFailed &&
+        !_live.retrying &&
+        liveSession is IptvPlaybackSession &&
+        nextLiveVariant(liveSession) != null &&
+        currentPlayer != null &&
+        currentPlayer.state.hasRenderedFrame &&
+        _transitionGate.transition == PlaybackTransition.idle) {
+      unawaited(_onLiveStalled(currentPlayer, _live.streamGeneration, 'broke off'));
+      return;
+    }
+
     // A sidecar subtitle fetch can also log a status, but it never raises the
     // end-file error this handler is wired to, so a latched status belongs to
     // the primary media open.

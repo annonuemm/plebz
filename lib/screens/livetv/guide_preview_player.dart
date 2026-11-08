@@ -18,6 +18,7 @@ import '../../mpv/player/platform/player_android_mpv.dart';
 import '../../providers/multi_server_provider.dart';
 import '../../services/iptv/iptv_live_tv_source.dart' show IptvPlaybackSession;
 import '../../services/iptv/iptv_stream_probing.dart';
+import '../../services/live_buffer.dart';
 import '../../services/live_picture_handover.dart';
 import '../../services/live_software_decode.dart';
 import '../../services/live_variant_fallback.dart';
@@ -367,6 +368,7 @@ class GuidePreviewPlayerState extends State<GuidePreviewPlayer> with WidgetsBind
       await player.setProperty('hwdec', mpvHwdecValue(hardwareDecoding));
       if (mayHandOver) await _applyOpeningRoute(player, settings);
       await applyLiveStreamProbing(player, session);
+      await applyLiveBuffer(player, live: true, settings: settings);
       final decodeMode = await applyLiveDecodeMode(player, channel, settings: settings);
       await _applyAudioSettings(player, settings);
       if (!mounted || generation != _generation) {
@@ -380,12 +382,17 @@ class GuidePreviewPlayerState extends State<GuidePreviewPlayer> with WidgetsBind
       _publishCopies();
       _decodeGuard
         ..prepare(channel, decodeMode)
-        ..armForOpen(player, onStuck: (stuck) => unawaited(_restartInSoftware(stuck, generation)));
+        ..armForOpen(
+          player,
+          onStuck: (stuck) => unawaited(_restartInSoftware(stuck, generation)),
+          lead: liveBufferLead(settings),
+        );
       _variantGuard.armForOpen(
         player,
         session!,
         onStuck: (next) => unawaited(_openVariant(next, generation)),
         moveOnFailure: true,
+        lead: liveBufferLead(settings),
       );
       await player.open(Media(url, headers: session.streamHeaders), play: true, isLive: true);
       if (!mounted || generation != _generation) return;
@@ -429,18 +436,24 @@ class GuidePreviewPlayerState extends State<GuidePreviewPlayer> with WidgetsBind
       if (url == null || !current() || !identical(_player, player)) return;
       final settings = await SettingsService.getInstance();
       await applyLiveStreamProbing(player, next);
+      await applyLiveBuffer(player, live: true, settings: settings);
       final decodeMode = await applyLiveDecodeMode(player, channel, settings: settings);
       if (!current() || !identical(_player, player)) return;
       _session = next;
       _publishCopies();
       _decodeGuard
         ..prepare(channel, decodeMode)
-        ..armForOpen(player, onStuck: (stuck) => unawaited(_restartInSoftware(stuck, generation)));
+        ..armForOpen(
+          player,
+          onStuck: (stuck) => unawaited(_restartInSoftware(stuck, generation)),
+          lead: liveBufferLead(settings),
+        );
       _variantGuard.armForOpen(
         player,
         next,
         onStuck: (following) => unawaited(_openVariant(following, generation)),
         moveOnFailure: true,
+        lead: liveBufferLead(settings),
       );
       await player.open(Media(url, headers: next.streamHeaders), play: true, isLive: true);
     } catch (e, stackTrace) {

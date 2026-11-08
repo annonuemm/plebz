@@ -225,6 +225,81 @@ void main() {
       });
     });
 
+    test('a live buffer adds its lead to the patience', () {
+      fakeAsync((async) {
+        final stuck = <int>[];
+        _guard().armForOpen(player, _session(copies: 3), onStuck: stuck.add, lead: const Duration(seconds: 4));
+        player.start();
+        async.elapse(const Duration(seconds: 8));
+        expect(stuck, isEmpty);
+        async.elapse(const Duration(seconds: 2));
+        expect(stuck, [1]);
+      });
+    });
+
+    test('an owner that can reopen gets a young end once, and a repeat moves on', () {
+      fakeAsync((async) {
+        final stuck = <int>[];
+        var reopened = 0;
+        final session = _session(copies: 3);
+        final guard = _guard(format: 'hls');
+        void arm() => guard.armForOpen(player, session, onStuck: stuck.add, onEndedOnce: () => reopened++);
+
+        arm();
+        player.start();
+        player.restarted.add(null);
+        async.elapse(const Duration(seconds: 20));
+        player.ended.add(true);
+        async.flushMicrotasks();
+        expect(reopened, 1);
+        expect(stuck, isEmpty);
+        expect(guard.isWatching, isFalse);
+
+        // The reopen of the same copy ends again soon: a clip played again.
+        arm();
+        player.start();
+        player.restarted.add(null);
+        async.elapse(const Duration(seconds: 10));
+        player.ended.add(true);
+        async.flushMicrotasks();
+        expect(reopened, 1);
+        expect(stuck, [1]);
+      });
+    });
+
+    test('an end of another copy is not taken for a repeat', () {
+      fakeAsync((async) {
+        final stuck = <int>[];
+        var reopened = 0;
+        final guard = _guard(format: 'hls');
+
+        guard.armForOpen(player, _session(copies: 3), onStuck: stuck.add, onEndedOnce: () => reopened++);
+        player.start();
+        player.ended.add(true);
+        async.flushMicrotasks();
+
+        guard.armForOpen(player, _session(copies: 3, playing: 1), onStuck: stuck.add, onEndedOnce: () => reopened++);
+        player.start();
+        player.ended.add(true);
+        async.flushMicrotasks();
+        expect(reopened, 2);
+        expect(stuck, isEmpty);
+      });
+    });
+
+    test('a clip whose length gives it away is moved past at once, reopen or not', () {
+      fakeAsync((async) {
+        final stuck = <int>[];
+        var reopened = 0;
+        _guard().armForOpen(player, _session(copies: 3), onStuck: stuck.add, onEndedOnce: () => reopened++);
+        player.start();
+        player.durations.add(const Duration(seconds: 10));
+        async.flushMicrotasks();
+        expect(stuck, [1]);
+        expect(reopened, 0);
+      });
+    });
+
     test('an end long after the open is left to the stall guard', () {
       fakeAsync((async) {
         final stuck = <int>[];

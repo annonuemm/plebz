@@ -56,14 +56,28 @@ class LiveStallGuard {
 
   /// Called right before a live open on [player]: the watch begins with the
   /// open's own start-file, so the stream being replaced is never judged.
-  void armForOpen(Player player, {required bool playing, required void Function(String why) onStalled}) {
-    _arm(player, playing: playing, running: false, started: false, onStalled: onStalled);
+  ///
+  /// [lead] is the live buffer ([LiveBufferSize], Plebz): the player waits
+  /// that long for stream at the start and after running dry, with its
+  /// playhead still, so the start and stall limits grow by it.
+  void armForOpen(
+    Player player, {
+    required bool playing,
+    required void Function(String why) onStalled,
+    Duration lead = Duration.zero,
+  }) {
+    _arm(player, playing: playing, running: false, started: false, onStalled: onStalled, lead: lead);
   }
 
   /// A stream already playing on [player] — the guide's preview taken over
   /// as it plays.
-  void armPlaying(Player player, {required bool playing, required void Function(String why) onStalled}) {
-    _arm(player, playing: playing, running: true, started: true, onStalled: onStalled);
+  void armPlaying(
+    Player player, {
+    required bool playing,
+    required void Function(String why) onStalled,
+    Duration lead = Duration.zero,
+  }) {
+    _arm(player, playing: playing, running: true, started: true, onStalled: onStalled, lead: lead);
   }
 
   void _arm(
@@ -72,8 +86,11 @@ class LiveStallGuard {
     required bool running,
     required bool started,
     required void Function(String why) onStalled,
+    required Duration lead,
   }) {
     disarm();
+    final startLimit = this.startLimit + lead;
+    final stallLimit = this.stallLimit + lead;
     final watch = _Watch(playing: playing, running: running, started: started);
     _watch = watch;
 

@@ -72,6 +72,21 @@ enum GlasAccent { eisblau, mint, flieder, grau, rot, plebz }
 /// The player IPTV channels use (Plebz): the main choice, or one of their own.
 enum IptvPlayerChoice { sameAsFilms, exoPlayer, mpv }
 
+/// How much of a live channel mpv holds in hand before it plays, and before
+/// it plays on after running dry (Plebz, "Live-Puffer"). Off is mpv's own
+/// way: play at the first frame, go on after a second.
+enum LiveBufferSize {
+  off(Duration.zero),
+  small(Duration(seconds: 2)),
+  medium(Duration(seconds: 4)),
+  large(Duration(seconds: 8));
+
+  const LiveBufferSize(this.lead);
+
+  /// The stream held in hand before playing.
+  final Duration lead;
+}
+
 /// The picture an episode wears in the home screen's Continue Watching row
 /// (Plebz): the app-wide "Bild für Folgen", or one of its three on its own.
 enum ContinueWatchingPosterMode {
@@ -579,6 +594,13 @@ abstract final class PlebzPrefs {
     defaultValue: IptvPlayerChoice.sameAsFilms,
   );
 
+  /// The live buffer ([LiveBufferSize]) for every live channel mpv plays.
+  static const liveTvBuffer = EnumPref<LiveBufferSize>(
+    'live_tv_buffer',
+    values: LiveBufferSize.values,
+    defaultValue: LiveBufferSize.off,
+  );
+
   /// What the remote's colour keys do in the player (fork addition). Red,
   /// green, yellow, blue: by default the order most remotes print beside them.
   static const remoteRedButton = EnumPref<RemoteButtonFunction>(
@@ -747,6 +769,7 @@ abstract final class PlebzPrefs {
     endOfEpisodeStyle,
     endCardBackFrom,
     iptvPlayerBackend,
+    liveTvBuffer,
     showSportTab,
     sportFavouriteClub,
     sportFavouriteClubName,

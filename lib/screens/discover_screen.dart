@@ -1784,7 +1784,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                       // and the hero ended in a hard edge on the first row
                       // (Plebz).
                       colors: [
-                        Colors.transparent,
+                        bgColor.withValues(alpha: 0),
                         bgColor.withValues(alpha: 0.9),
                         bgColor.withValues(alpha: 1),
                         bgColor.withValues(alpha: 1),

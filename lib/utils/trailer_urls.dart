@@ -6,7 +6,7 @@
 ///
 /// The host is deliberately absent from `android/app/src/main/res/xml/
 /// network_security_config.xml`: these URLs are handed to the platform browser
-/// through `url_launcher` and are never fetched by the app's own HTTP stack,
+/// (or, on tvOS, the YouTube app) and are never fetched by the app's own HTTP stack,
 /// so they are not fixed endpoints to pin. `test/android/
 /// network_security_config_test.dart` enforces that distinction for the
 /// services that *do* make requests.
@@ -27,26 +27,37 @@ String? youTubeTrailerUrl(String? reference) {
   return '$_youTubeWatchPrefix$value';
 }
 
-/// The YouTube video id in [reference], whether it arrived as a bare id, a
-/// `watch?v=` URL or a `youtu.be` short link. Null for anything else — a
-/// provider is free to point at a trailer that is not on YouTube at all.
-String? youTubeVideoId(String? reference) {
-  final value = reference?.trim();
-  if (value == null || value.isEmpty) return null;
-  final uri = Uri.tryParse(value);
-  if (uri == null || !uri.hasScheme) return _plainVideoId(value);
+final _youTubeVideoIdPattern = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+/// The video id of a YouTube watch, short, embed or youtu.be [url]; null for
+/// anything else.
+String? youTubeVideoId(String? url) {
+  final uri = Uri.tryParse(url?.trim() ?? '');
+  if (uri == null || !uri.hasScheme) return null;
   final host = uri.host.toLowerCase();
-  if (host.endsWith('youtu.be')) return _plainVideoId(uri.pathSegments.firstOrNull);
-  if (!host.endsWith('youtube.com') && !host.endsWith('youtube-nocookie.com')) return null;
-  final queryId = uri.queryParameters['v'];
-  if (queryId != null) return _plainVideoId(queryId);
-  // /embed/<id> and /v/<id>
-  return _plainVideoId(uri.pathSegments.length >= 2 ? uri.pathSegments.last : null);
+  final segments = uri.pathSegments;
+  final String? id;
+  if (host == 'youtu.be') {
+    id = segments.firstOrNull;
+  } else if (host == 'youtube.com' || host.endsWith('.youtube.com')) {
+    id = switch (segments) {
+      ['watch', ...] => uri.queryParameters['v'],
+      ['embed' || 'shorts' || 'live' || 'v', final videoId, ...] => videoId,
+      _ => null,
+    };
+  } else {
+    id = null;
+  }
+  return id != null && _youTubeVideoIdPattern.hasMatch(id) ? id : null;
 }
 
-/// Video ids are exactly the URL-safe alphabet; anything else is a path
-/// fragment we have mistaken for one.
-String? _plainVideoId(String? value) {
-  if (value == null || value.isEmpty) return null;
-  return RegExp(r'^[A-Za-z0-9_-]{6,20}$').hasMatch(value) ? value : null;
+/// A link the YouTube app opens straight on the video of a YouTube [url].
+///
+/// tvOS has no browser, so a provider trailer can only play through the
+/// YouTube app. Its scheme takes the web watch URL with the id as `v`: a bare
+/// `youtube://<id>` opens the app on its home screen and plays nothing.
+Uri? youTubeAppUrl(String? url) {
+  final id = youTubeVideoId(url);
+  if (id == null) return null;
+  return Uri(scheme: 'youtube', host: 'www.youtube.com', path: '/watch', queryParameters: {'v': id});
 }

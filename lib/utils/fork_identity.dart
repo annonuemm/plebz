@@ -15,7 +15,7 @@ const forkAppName = 'Plebz';
 /// (pubspec), so this is where the base is named — About shows it, and
 /// `scripts/publish_public.sh` puts it in every public commit. Set it at each
 /// upstream merge.
-const upstreamBaseVersion = '2.25.0';
+const upstreamBaseVersion = '2.26.0';
 
 /// Where Plebz publishes its releases, as "owner/repository" on GitHub.
 /// Releases carry the arm32 and arm64 APKs `scripts/build_apk.sh` names; an
@@ -75,6 +75,35 @@ bool get linkEntriesShown => debugLinkEntriesShown;
 /// Lets upstream's tests keep exercising the link entries.
 @visibleForTesting
 bool debugLinkEntriesShown = false;
+
+/// Plezy 2.26's question which copy to play when a Continue Watching row
+/// merged several (the same title on Plex and Jellyfin, or in two libraries):
+/// left out at the user's word (2026-11-09) — the row opens the copy it
+/// shows, in one press, as before.
+bool get continueWatchingCopyPickerShown => debugContinueWatchingCopyPickerShown;
+
+/// Lets upstream's tests keep exercising the copy question.
+@visibleForTesting
+bool debugContinueWatchingCopyPickerShown = false;
+
+/// Plezy 2.26's "Shuffle library" button over a library: taken out at the
+/// user's word (2026-11-09), it made no sense to them. Shuffle of a show,
+/// season, collection or playlist stays.
+bool get libraryShuffleShown => debugLibraryShuffleShown;
+
+/// Lets upstream's tests keep exercising the library shuffle.
+@visibleForTesting
+bool debugLibraryShuffleShown = false;
+
+/// Plezy 2.26's "Genres" view of a library, a page of genre tiles that opens
+/// Browse narrowed to one: left out at the user's word (2026-11-09) — Browse's
+/// bar names the genre and switches it in one menu, so the extra page only
+/// made it longer.
+bool get genresTabShown => debugGenresTabShown;
+
+/// Lets upstream's tests keep exercising the Genres view.
+@visibleForTesting
+bool debugGenresTabShown = false;
 
 /// MyAnimeList and AniList sign in through the same host's OAuth proxy
 /// (`ice.plezy.app/auth`), and MAL identifies itself with the app id Plezy

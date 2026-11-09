@@ -13,6 +13,29 @@ Only the build number in the heading makes a section visible; a draft
 without one stays hidden in the app.
 -->
 
+## 1.47.0 (Build 978)
+
+### Mediathek
+- Auf „Durchsuchen“ filterst du jetzt direkt nach Genre: Das Symbol mit den Masken in der Leiste über den Postern öffnet die Liste der Genres. Das gewählte Genre steht danach in der Leiste und oben rechts neben der Mediathek, ein Klick darauf wechselt es.
+
+### Wiedergabe
+- Untertitel erscheinen auf Boxen mit Amlogic- oder MediaTek-Chip genau mit dem passenden Bild, nicht mehr ein Bild zu früh.
+- Bei Dolby Vision bleiben die Balken auf Amlogic-Boxen von selbst schwarz. Der Schalter „Balken bei HDR schwarz halten“ ist deshalb weg.
+- Pausierst du, verlässt Plebz und kommst zurück, ist das Bild nicht mehr schwarz, bis du weiterspielst.
+- Mit „Bildrate ans Video anpassen“ stellt sich der Fernseher um, bevor das Video startet. Das behebt grüne Bilder bei Dolby Vision auf manchen Fire-TV-Sticks.
+- Den Zoom kann sich Plebz jetzt merken, pro Serie, pro Mediathek oder überall: unter „Playeränderungen merken“.
+- Lehnt ein Plex-Server eine Datei ab, weil seine Bandbreite gerade ausgelastet ist, bietet Plebz „Transkodieren versuchen“ an.
+- Durchgeleiteter Dolby- und DTS-Ton und HEVC auf älteren Boxen brauchen weniger Rechenleistung.
+
+### Bedienung
+- OK gedrückt halten wirkt in Listen wie langes Drücken, zum Beispiel für einen zweiten Untertitel.
+- Handy: Die Bildschirmsperre im Player löst sich nur noch mit zwei Tipps auf den Entsperrknopf, nicht mehr durch langes Drücken irgendwo aufs Bild.
+
+### Server
+- Nach dem Aufwecken gilt ein erreichbarer Server nicht mehr fälschlich als offline.
+- Lehnt plex.tv deine Anmeldung ab, fragt Plebz nach einer neuen, statt in den Offline-Modus zu gehen.
+- Jellyfin: Bei mehreren gleichsprachigen Untertiteln bleibt der gewählte erhalten.
+
 ## 1.46.0 (Build 974)
 
 ### Live-TV

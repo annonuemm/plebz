@@ -185,8 +185,9 @@ extension _VideoPlayerEndCardMethods on VideoPlayerScreenState {
         timer.cancel();
         return;
       }
-      // Held while the app is out of sight, as Plezy's countdown is.
-      if (_playNextPromptBackgrounded()) return;
+      // Held while the app is out of sight or the resume profile picker
+      // covers the player, as Plezy's countdown is.
+      if (_playNextPromptOutOfSight()) return;
       final left = (_endCardCountdown ?? 0) - 1;
       _endCardCountdown = left;
       _setEndCardCountdownLabel(left);

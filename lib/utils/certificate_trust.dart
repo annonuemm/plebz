@@ -41,7 +41,9 @@ abstract final class CertificateTrust {
     'simkl.com',
     'simkl.in',
     'jsdelivr.net',
-    'api.github.com',
+    'github.com',
+    // Redirect target of github.com release asset downloads, never written in source.
+    'githubusercontent.com',
     'image.tmdb.org',
     // This fork's own: the TMDB fill-in service talks to api.themoviedb.org,
     // and the XML config has carried the parent domain since that service

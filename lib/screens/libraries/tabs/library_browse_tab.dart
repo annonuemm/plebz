@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import '../../../media/library_first_character.dart';
+import '../../../media/library_genre.dart';
 import '../../../media/library_query.dart';
 import '../../../media/media_item.dart';
 import '../../../media/media_kind.dart';
@@ -33,6 +34,7 @@ import '../library_browse_grouping.dart';
 import '../library_alpha_bar_strategy.dart';
 import '../library_alpha_scroll_metrics.dart';
 import '../../../widgets/anchored_option_menus.dart';
+import '../../../widgets/app_menu.dart';
 import '../../../widgets/focusable_media_card.dart';
 import '../../../widgets/options_chips_bar.dart';
 import '../../../widgets/listenable_selector.dart';
@@ -46,6 +48,7 @@ import '../../../widgets/overlay_sheet.dart';
 import '../../../mixins/library_tab_focus_mixin.dart';
 import '../folder_tree_view.dart';
 import '../filters_bottom_sheet.dart';
+import '../filters/filter_summary.dart';
 import '../sort_bottom_sheet.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/focusable_list_tile.dart';
@@ -88,6 +91,10 @@ class LibraryBrowseTab extends BaseLibraryTab<MediaItem> {
   /// Notifies the parent when the active-filter state changes so the app
   /// bar can badge the Library options action on mobile.
   final ValueChanged<bool>? onFiltersActiveChanged;
+
+  /// The genre on show, written out ("Action"), or null when Browse is not
+  /// narrowed to one (Plebz): the page names it beside the library's name.
+  final ValueChanged<String?>? onGenreShownChanged;
   final bool canGroupByFolders;
 
   /// Under the redesign, the library's view chooser ("Durchsuchen ⌄"), set
@@ -111,11 +118,47 @@ class LibraryBrowseTab extends BaseLibraryTab<MediaItem> {
     super.onBack,
     this.onResetScroll,
     this.onFiltersActiveChanged,
+    this.onGenreShownChanged,
     this.viewChip,
   });
 
   @override
   State<LibraryBrowseTab> createState() => _LibraryBrowseTabState();
+}
+
+/// Persist [genre] as [library]'s browse selection — that genre alone, under
+/// the library's default grouping — so the Genres tab can hand off to Browse.
+///
+/// The hand-off goes through storage, the selection's source of truth,
+/// because the Browse page may not be built yet; a built one is reloaded,
+/// which also supersedes a load already in flight. The grouping resets
+/// because a genre lists the library's own type (shows, not episodes), and
+/// the folder grouping shows no filters at all.
+Future<void> saveGenreBrowseSelection(
+  MediaLibrary library,
+  LibraryGenre genre, {
+  required bool canGroupByFolders,
+}) async {
+  final serverId = library.serverId;
+  if (serverId != null) {
+    // Plex genre ids are opaque: without the name, the filter summary reads
+    // as a bare value count until the editor is opened.
+    FilterValueNames.remember(
+      serverId: serverId,
+      libraryKey: library.globalKey,
+      field: MediaFilterField.genre,
+      value: genre.filterValue,
+      title: genre.title,
+    );
+  }
+  final storage = await StorageService.getInstance();
+  await storage.saveLibraryFilters([
+    LibraryFilter(field: MediaFilterField.genre, values: [genre.filterValue]),
+  ], sectionId: library.globalKey);
+  await storage.saveLibraryGrouping(
+    library.globalKey,
+    defaultLibraryBrowseGrouping(library, canGroupByFolders: canGroupByFolders),
+  );
 }
 
 class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrowseTab>
@@ -491,6 +534,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     _groupingChipFocusNode.dispose();
     _filtersChipFocusNode.dispose();
     _sortChipFocusNode.dispose();
+    _genreChipFocusNode.dispose();
     _alphaJumpBarFocusNode.dispose();
     _currentFirstVisibleIndex.dispose();
     _isScrollActive.dispose();
@@ -854,13 +898,125 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
   /// didUpdateWidget where a synchronous parent setState would throw.
   void _notifyFiltersActive() {
     final cb = widget.onFiltersActiveChanged;
-    if (cb == null) return;
+    final genreCb = widget.onGenreShownChanged;
+    if (cb == null && genreCb == null) return;
     final active = _selectedFilters.isNotEmpty;
+    final genre = _genreLabel;
     final loadGeneration = libraryLoadGeneration;
     final libraryGlobalKey = widget.library.globalKey;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (isCurrentLibraryLoad(loadGeneration, libraryGlobalKey)) cb(active);
+      if (!isCurrentLibraryLoad(loadGeneration, libraryGlobalKey)) return;
+      cb?.call(active);
+      genreCb?.call(genre);
     });
+  }
+
+  // ---------------------------------------------------------------- genre
+  //
+  // Plebz: the genre Browse is narrowed to is written out on the bar, and the
+  // chip switches to another genre in one menu — opening one from the Genres
+  // view lands here, and going back there for every switch was slow.
+
+  final _genreChipKey = GlobalKey();
+  final _genreChipFocusNode = FocusNode(debugLabel: 'genre_chip');
+
+  /// The library's genres, fetched the first time the menu opens.
+  List<LibraryGenre>? _genres;
+
+  /// The genre values Browse is narrowed to, in the order chosen.
+  List<String> get _shownGenreValues => [
+    for (final clause in _selectedFilters)
+      if (clause.field == MediaFilterField.genre) ...clause.values,
+  ];
+
+  /// The genre's name for [value]: the library's own list where it is
+  /// loaded, else a name remembered from the filter editor, else the value
+  /// itself (on Jellyfin and Emby the value is the name).
+  String _genreName(String value) {
+    for (final genre in _genres ?? const <LibraryGenre>[]) {
+      if (genre.filterValue == value) return genre.title;
+    }
+    final serverId = widget.library.serverId;
+    final remembered = serverId == null
+        ? null
+        : FilterValueNames.maybeLookup(
+            serverId: serverId,
+            libraryKey: widget.library.globalKey,
+            field: MediaFilterField.genre,
+            value: value,
+          );
+    return remembered ?? value;
+  }
+
+  /// Whether the bar offers the genre choice: movie and show libraries, the
+  /// types both backends tag with genres, and not in the folder grouping,
+  /// which shows no filters at all.
+  bool get _hasGenreChoice =>
+      (widget.library.kind == MediaKind.movie || widget.library.kind == MediaKind.show) &&
+      _selectedGrouping != 'folders';
+
+  /// "Action", "Action +1" for two, null for none.
+  String? get _genreLabel {
+    final values = _shownGenreValues;
+    if (values.isEmpty) return null;
+    final first = _genreName(values.first);
+    return values.length == 1 ? first : '$first +${values.length - 1}';
+  }
+
+  Future<void> _showGenreMenu() async {
+    SelectKeyUpSuppressor.suppressSelectUntilKeyUp();
+    var genres = _genres;
+    if (genres == null) {
+      try {
+        genres = await getMediaClientForLibrary().fetchLibraryGenres(
+          widget.library.id,
+          libraryKind: widget.library.kind,
+        );
+      } catch (e) {
+        appLogger.d('Genre menu: genres could not be loaded', error: e);
+        genres = const [];
+      }
+      if (!mounted) return;
+      _genres = genres;
+    }
+    final shown = _shownGenreValues.toSet();
+    final anchor = chipAnchorRect(_genreChipKey);
+    final chosen = await showAdaptiveAppMenu<String>(
+      context,
+      entries: [
+        AppMenuItem<String>(value: '', label: t.libraries.allGenres, selected: shown.isEmpty),
+        for (final genre in genres)
+          AppMenuItem<String>(
+            value: genre.filterValue,
+            label: genre.title,
+            selected: shown.contains(genre.filterValue),
+          ),
+      ],
+      anchorRect: anchor,
+      focusFirstItem: true,
+      isScrollControlled: true,
+    );
+    if (!mounted) return;
+    if (chosen == null) {
+      if (_genreChipFocusNode.context != null) _genreChipFocusNode.requestFocus();
+      return;
+    }
+    final serverId = widget.library.serverId;
+    final picked = genres.where((genre) => genre.filterValue == chosen).firstOrNull;
+    if (picked != null && serverId != null) {
+      FilterValueNames.remember(
+        serverId: serverId,
+        libraryKey: widget.library.globalKey,
+        field: MediaFilterField.genre,
+        value: picked.filterValue,
+        title: picked.title,
+      );
+    }
+    await _applyFilters([
+      for (final clause in _selectedFilters)
+        if (clause.field != MediaFilterField.genre) clause,
+      if (chosen.isNotEmpty) LibraryFilter(field: MediaFilterField.genre, values: [chosen]),
+    ]);
   }
 
   /// Initial UI state both Plex and MediaBrowser paths need before fetching:
@@ -1909,6 +2065,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       _selectedFilters.length,
       _selectedSort?.title,
       widget.viewChip?.label,
+      _genreLabel,
     );
     if (shown != _ockerChipsShown) {
       _ockerChipsShown = shown;
@@ -2128,6 +2285,18 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
         // The views first, where the redesign has them on the page at all:
         // the filters and sort that follow narrow what that view shows.
         if (_ocker) ?widget.viewChip,
+        // The genre on show and the way to another (Plebz). Written out once
+        // one is chosen; with none the glyph stands, as the sort's does.
+        if (_hasGenreChoice)
+          OptionsChipDescriptor(
+            anchorKey: _genreChipKey,
+            focusNode: _genreChipFocusNode,
+            icon: Symbols.theater_comedy_rounded,
+            label: _genreLabel ?? t.libraries.allGenres,
+            trailingIcon: _genreLabel == null ? null : Symbols.expand_more_rounded,
+            spellOut: _genreLabel != null,
+            onPressed: () => unawaited(_showGenreMenu()),
+          ),
         // Not under the redesign: the user found the choice superfluous there.
         if (!_ocker)
           OptionsChipDescriptor(

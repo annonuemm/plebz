@@ -346,7 +346,7 @@ class FocusableActionBarState extends State<FocusableActionBar> {
   Widget _buildFace(BuildContext context, FocusableAction action, {required bool showFocus}) {
     if (isOcker(context)) return _buildOckerFace(context, action, showFocus: showFocus);
     return Container(
-      decoration: FocusTheme.focusBackgroundDecoration(isFocused: showFocus, borderRadius: 20),
+      decoration: FocusTheme.focusBackgroundDecoration(context, isFocused: showFocus, borderRadius: 20),
       child:
           action.child ??
           IconButton(

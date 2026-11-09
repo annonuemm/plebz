@@ -8,7 +8,6 @@ import '../../i18n/strings.g.dart';
 import '../../models/shader_preset.dart';
 import '../../providers/shader_provider.dart';
 import '../../services/settings_service.dart';
-import '../../services/shader_service.dart';
 import 'settings_utils.dart' show DialogOption;
 import '../../widgets/setting_tile.dart';
 
@@ -17,10 +16,9 @@ import '../../widgets/setting_tile.dart';
 /// Until now it could only be picked in the player's own sheet — and a shader
 /// too heavy for the device stutters the picture so badly that the sheet can
 /// hardly be reached to take it back. The same saved preset the player
-/// applies: [SettingsService.globalShaderPreset]. Null where the platform has
-/// no shaders (iOS).
+/// applies: [SettingsService.globalShaderPreset]. Null where the player has
+/// no shaders (ExoPlayer).
 Widget? shaderPresetSettingTile(BuildContext context) {
-  if (!ShaderService.isPlatformSupported) return null;
   // ExoPlayer has no shaders; the choice would do nothing there.
   if (Platform.isAndroid && SettingsService.instance.read(SettingsService.useExoPlayer)) return null;
   final provider = context.watch<ShaderProvider?>();

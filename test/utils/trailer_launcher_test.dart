@@ -5,7 +5,7 @@ import 'package:plezy/utils/trailer_urls.dart';
 /// lets the app hand it to the YouTube app instead of a browser tab.
 void main() {
   test('reads the id out of every shape a provider sends', () {
-    expect(youTubeVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+    expect(youTubeVideoId(youTubeTrailerUrl('dQw4w9WgXcQ')), 'dQw4w9WgXcQ');
     expect(youTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
     expect(youTubeVideoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
     expect(youTubeVideoId('https://www.youtube.com/embed/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');

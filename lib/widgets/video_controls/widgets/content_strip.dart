@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../../focus/card_focus_scope.dart';
 import '../../../focus/dpad_navigator.dart';
+import '../../../focus/focus_theme.dart';
 import '../../../focus/focusable_wrapper.dart';
 import '../../../i18n/strings.g.dart';
 import '../../../media/media_item.dart';
@@ -19,7 +20,6 @@ import '../../../media/media_source_info.dart';
 import '../../../providers/playback_state_provider.dart';
 import '../../../redesign/ocker_skin.dart';
 import '../../../redesign/ocker_type.dart';
-import '../../../focus/focus_theme.dart';
 import '../../detail_resume_progress.dart';
 import '../../../services/settings_service.dart';
 import '../../../services/download_storage_service.dart';
@@ -533,6 +533,7 @@ class ContentStripState extends State<ContentStrip> {
             // Under glass the item draws its own marks, focus and the one
             // playing in one pane ([_GlassStripMarks]), as a menu row does.
             delegateFocusBorder: widget.rowLook || ockerGlass(context),
+            focusColor: FocusTheme.onMediaFocusFill,
             child: item,
           ),
         );

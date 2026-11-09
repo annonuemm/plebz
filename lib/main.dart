@@ -48,8 +48,8 @@ import 'widgets/plebz_start_animation.dart';
 import 'widgets/plebz_season_scene.dart';
 import 'widgets/agent_control_scope.dart';
 import 'widgets/settings_builder.dart';
+import 'utils/iphone_duo.dart';
 import 'utils/platform_detector.dart';
-import 'utils/plebz_device.dart';
 import 'utils/plebz_season.dart';
 import 'utils/pointer_scroll_axis.dart';
 import 'services/apple_tv_remote_touch_service.dart';
@@ -100,6 +100,7 @@ import 'utils/watch_state_notifier.dart';
 import 'i18n/app_locale_utils.dart';
 import 'i18n/strings.g.dart';
 import 'widgets/app_icon.dart';
+import 'widgets/app_system_ui_style.dart';
 import 'focus/input_mode_tracker.dart';
 import 'focus/key_event_utils.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -802,6 +803,7 @@ class _StartupBootstrapState<T> extends State<StartupBootstrap<T>> {
             theme: resolved?.lightTheme ?? widget.lightTheme,
             darkTheme: resolved?.darkTheme ?? widget.darkTheme,
             themeMode: resolved?.themeMode ?? widget.themeMode,
+            builder: (context, child) => AppSystemUiStyle(child: child!),
             home: Builder(builder: _buildBootstrapHome),
           ),
         ),
@@ -925,7 +927,6 @@ Future<_StartupDependencies> _initializeStartup(SettingsService settings) async 
         TvDetectionService.getInstance(),
         DevicePerformance.getInstance(override: settings.read(SettingsService.visualEffects)),
         VideoDecodeCapabilities.getInstance(),
-        PlebzDevice.init(),
       ).wait;
     });
 
@@ -1888,12 +1889,16 @@ class _AppShell extends StatelessWidget {
 /// below would leave global snackbars at the car's native density while the rest of the
 /// interface grew.
 Widget rootShell(Widget? child) {
-  return FormFactorScale(
-    // Plebz: "Glas – v2" sets the theme's type on its ramp on the television.
-    child: OckerV2TypeRamp(
-      child: ScaffoldMessenger(
-        key: rootScaffoldMessengerKey,
-        child: Scaffold(backgroundColor: Colors.transparent, body: child),
+  return AppSystemUiStyle(
+    child: IphoneDuoScope(
+      child: FormFactorScale(
+        // Plebz: "Glas – v2" sets the theme's type on its ramp on the television.
+        child: OckerV2TypeRamp(
+          child: ScaffoldMessenger(
+            key: rootScaffoldMessengerKey,
+            child: Scaffold(backgroundColor: Colors.transparent, body: child),
+          ),
+        ),
       ),
     ),
   );

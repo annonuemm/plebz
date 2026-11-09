@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/i18n/strings.g.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/utils/platform_detector.dart';
-import 'package:plezy/utils/plebz_device.dart';
 
 import '../test_helpers/prefs.dart';
 
@@ -19,7 +18,6 @@ void main() {
 
   tearDown(() {
     TvDetectionService.setForceTVSync(false);
-    PlebzDevice.debugIsAmlogic = false;
     SettingsService.resetForTesting();
   });
 
@@ -43,24 +41,5 @@ void main() {
     await SettingsService.instance.write(PlebzPrefs.appThemeVariant, AppThemeVariant.standard);
 
     expect(SettingsService.instance.read(PlebzPrefs.appThemeVariant), AppThemeVariant.standard);
-  });
-
-  test('an Amlogic box keeps the HDR bars empty by default', () {
-    PlebzDevice.debugIsAmlogic = true;
-
-    expect(SettingsService.instance.read(PlebzPrefs.mpvOsdPictureOnly), isTrue);
-  });
-
-  test('any other device paints them as before', () {
-    PlebzDevice.debugIsAmlogic = false;
-
-    expect(SettingsService.instance.read(PlebzPrefs.mpvOsdPictureOnly), isFalse);
-  });
-
-  test('a stored choice wins over the Amlogic default', () async {
-    PlebzDevice.debugIsAmlogic = true;
-    await SettingsService.instance.write(PlebzPrefs.mpvOsdPictureOnly, false);
-
-    expect(SettingsService.instance.read(PlebzPrefs.mpvOsdPictureOnly), isFalse);
   });
 }

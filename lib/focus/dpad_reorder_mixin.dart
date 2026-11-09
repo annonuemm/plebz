@@ -79,7 +79,7 @@ class DpadReorderButtonFocus extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!ockerGlass(context)) {
       return Container(
-        decoration: FocusTheme.focusBackgroundDecoration(isFocused: isFocused, borderRadius: 20),
+        decoration: FocusTheme.focusBackgroundDecoration(context, isFocused: isFocused, borderRadius: 20),
         child: child,
       );
     }

@@ -127,8 +127,8 @@ class _Translations$appIcon$de extends Translations$appIcon$en {
 	@override String get title => 'App-Symbol';
 	@override String get defaultIcon => 'Standard';
 	@override String get current => 'Aktuelles Symbol';
-	@override String get locked => 'Supporter-Vorteil';
-	@override String get lockedHint => 'Alternative Symbole sind ein Supporter-Vorteil.';
+	@override String get locked => 'Teil des Design- und Symbolpakets';
+	@override String get lockedHint => 'Alternative Symbole sind Teil des Design- und Symbolpakets.';
 	@override String get changeFailed => 'App-Symbol konnte nicht geändert werden';
 	@override String get launcherHint => 'Das neue Symbol erscheint auf deinem Startbildschirm, sobald du Plebz verlässt.';
 	@override String get tvLauncherHint => 'Das neue Banner erscheint, sobald du Plebz verlässt.';
@@ -260,8 +260,8 @@ class _Translations$supporter$de extends Translations$supporter$en {
 	final TranslationsDe _root; // ignore: unused_field
 
 	// Translations
-	@override String get title => 'Plebz Supporter';
-	@override String get intro => 'Ein einmaliger Kauf, der die Entwicklung von Plebz unterstützt und kosmetische Extras freischaltet:';
+	@override String get title => 'Design- und Symbolpaket';
+	@override String get intro => 'Ein optionaler einmaliger Kauf mit kosmetischen Extras:';
 	@override String get presetThemes => 'Design-Vorlagen';
 	@override String get presetThemesDescription => 'Glut, Gletscher, Wald, Pflaume und Papier';
 	@override String get customTheme => 'Eigenes Design';
@@ -272,11 +272,11 @@ class _Translations$supporter$de extends Translations$supporter$en {
 	@override String get loadingPrice => 'Preis wird geladen …';
 	@override String get restore => 'Käufe wiederherstellen';
 	@override String get pending => 'Dein Kauf wartet auf Zahlung oder Genehmigung. Die Extras werden freigeschaltet, sobald der Store ihn abschließt.';
-	@override String get thankYouTitle => 'Danke, dass du Plebz unterstützt';
-	@override String get thankYouBody => 'Deine Supporter-Extras sind freigeschaltet.';
+	@override String get thankYouTitle => 'Danke für deinen Kauf';
+	@override String get thankYouBody => 'Das Design- und Symbolpaket ist freigeschaltet.';
 	@override String get tileSubtitle => 'Designs und App-Symbole mit einem einmaligen Kauf freischalten';
 	@override String get tileSubtitleThemesOnly => 'Designs mit einem einmaligen Kauf freischalten';
-	@override String get tileUnlocked => 'Danke für deine Unterstützung';
+	@override String get tileUnlocked => 'Freigeschaltet – danke für deinen Kauf';
 	@override late final _Translations$supporter$errors$de errors = _Translations$supporter$errors$de._(_root);
 }
 
@@ -599,6 +599,7 @@ class _Translations$settings$de extends Translations$settings$en {
 	@override String get scopePlaybackSpeed => 'Wiedergabegeschwindigkeit';
 	@override String get scopeShaderPreset => 'Shader-Voreinstellung';
 	@override String get scopeAspectRatio => 'Seitenverhältnis';
+	@override String get scopeZoom => 'Zoom';
 	@override String get scopeSyncOffsets => 'Ton- und Untertitel-Sync';
 	@override String get playerScopeOff => 'Nicht speichern';
 	@override String get playerScopeGlobal => 'Überall';
@@ -753,8 +754,6 @@ class _Translations$settings$de extends Translations$settings$en {
 	@override String get tunneledPlaybackLiveTvDescription => 'Meist besser aus, das Bild kann sonst einfrieren';
 	@override String get disableDolbyVision => 'Dolby Vision ausschalten';
 	@override String get disableDolbyVisionDescription => 'Spielt HDR10, für Fernseher ohne Dolby Vision';
-	@override String get mpvOsdPictureOnly => 'Balken bei HDR schwarz halten';
-	@override String get mpvOsdPictureOnlyDescription => 'Für Boxen, die sie grau zeigen; Untertitel liegen dann nie in den Balken.';
 	@override String get replayCaptions => 'Untertitel beim Zurückspringen';
 	@override String get replayCaptionsDescription => 'Zeigt sie nach einem Sprung zurück, bis die Stelle wieder erreicht ist.';
 	@override String get layoutMode => 'Layout';
@@ -788,8 +787,8 @@ class _Translations$themeEditor$de extends Translations$themeEditor$en {
 	@override String get customEmpty => 'Noch nicht erstellt';
 	@override String get editCustom => 'Eigenes Design bearbeiten';
 	@override String get editCustomDescription => 'Jede Farbe selbst wählen';
-	@override String get locked => 'Mit Supporter freischalten';
-	@override String get savedLocked => 'Gespeichert – wird mit Supporter freigeschaltet';
+	@override String get locked => 'Mit dem Design- und Symbolpaket freischalten';
+	@override String get savedLocked => 'Gespeichert – wird mit dem Design- und Symbolpaket freigeschaltet';
 	@override String get title => 'Eigenes Design';
 	@override String get startFrom => 'Basierend auf';
 	@override String get startFromDescription => 'Alle Farben aus einem anderen Design übernehmen';
@@ -1157,7 +1156,8 @@ class _Translations$videoControls$de extends Translations$videoControls$en {
 	@override String get rotationLockButton => 'Drehsperre';
 	@override String get lockScreen => 'Bildschirm sperren';
 	@override String get screenLockButton => 'Bildschirmsperre';
-	@override String get longPressToUnlock => 'Lange drücken zum Entsperren';
+	@override String get tapToUnlock => 'Zum Entsperren tippen';
+	@override String get tapAgainToUnlock => 'Zum Entsperren noch einmal tippen';
 	@override String get timelineSlider => 'Videozeitleiste';
 	@override String get volumeSlider => 'Lautstärkepegel';
 	@override String endsAt({required Object time}) => 'Endet um ${time}';
@@ -1179,6 +1179,7 @@ class _Translations$videoControls$de extends Translations$videoControls$en {
 	@override String get subtitleDownloaded => 'Untertitel heruntergeladen';
 	@override String get subtitleDownloadedNotApplied => 'Der Untertitel wurde heruntergeladen, konnte aber nicht ausgewählt werden';
 	@override String get subtitleDownloadFailed => 'Untertitel konnte nicht heruntergeladen werden';
+	@override String get subtitleDownloadTimedOut => 'Der Untertitel ist nicht rechtzeitig erschienen. Der Download ist möglicherweise fehlgeschlagen';
 	@override String get searchLanguages => 'Sprachen suchen...';
 	@override String get skipIntro => 'Intro überspringen';
 	@override String get skipCredits => 'Abspann überspringen';
@@ -1269,6 +1270,7 @@ class _Translations$messages$de extends Translations$messages$en {
 	@override String get switchingToCompatiblePlayer => 'Wechsel zu einem kompatiblen Player …';
 	@override String get serverLimitTitle => 'Wiedergabe fehlgeschlagen';
 	@override String get serverLimitBody => 'Serverfehler (HTTP 500). Vermutlich hat ein Bandbreiten- oder Transkodierungslimit diese Sitzung abgelehnt. Bitte den Besitzer, das Limit anzupassen.';
+	@override String get serverLimitTranscode => 'Transkodieren versuchen';
 	@override String get mediaUnreadableTitle => 'Datei nicht verfügbar';
 	@override String get mediaUnreadableBody => 'Der Server hat dieses Element gefunden, konnte seine Datei aber nicht lesen (HTTP 404). Die Datei wurde wahrscheinlich verschoben oder gelöscht, oder ihr Speicher ist offline. Bitte den Serverbesitzer, die Datei zu prüfen und die Mediathek neu zu scannen.';
 	@override String get serverBusyTitle => 'Stream nicht verfügbar';
@@ -1504,6 +1506,7 @@ class _Translations$discover$de extends Translations$discover$en {
 	@override String get continueWatching => 'Weiterschauen';
 	@override String get liveNow => 'Jetzt live';
 	@override String continueWatchingIn({required Object library}) => 'Weiterschauen in ${library}';
+	@override String get selectVersion => 'Version wählen';
 	@override String get nextUp => 'Als Nächstes';
 	@override String nextUpIn({required Object library}) => 'Als Nächstes in ${library}';
 	@override String get recentlyAdded => 'Kürzlich hinzugefügt';
@@ -1608,11 +1611,14 @@ class _Translations$libraries$de extends Translations$libraries$en {
 	@override String get showLibrary => 'Mediathek anzeigen';
 	@override String get hideLibrary => 'Mediathek ausblenden';
 	@override String get libraryOptions => 'Mediatheksoptionen';
+	@override String get shuffleLibrary => 'Bibliothek zufällig abspielen';
 	@override String get content => 'Mediatheksinhalt';
 	@override String get selectLibrary => 'Mediathek auswählen';
 	@override String filtersWithCount({required Object count}) => 'Filter (${count})';
 	@override String get noRecommendations => 'Keine Empfehlungen verfügbar';
 	@override String get noCollections => 'Keine Sammlungen in dieser Mediathek';
+	@override String get noGenres => 'Keine Genres in dieser Bibliothek';
+	@override String get allGenres => 'Alle Genres';
 	@override String get noFoldersFound => 'Keine Ordner gefunden';
 	@override String get folders => 'Ordner';
 	@override late final _Translations$libraries$tabs$de tabs = _Translations$libraries$tabs$de._(_root);
@@ -3307,11 +3313,11 @@ class _Translations$supporter$errors$de extends Translations$supporter$errors$en
 
 	// Translations
 	@override String get storeUnavailable => 'Käufe sind nicht verfügbar. Prüfe, ob du im Store angemeldet bist und Käufe auf diesem Gerät erlaubt sind.';
-	@override String get productNotFound => 'Der Supporter-Kauf ist in deinem Store derzeit nicht verfügbar.';
+	@override String get productNotFound => 'Das Design- und Symbolpaket ist in deinem Store derzeit nicht verfügbar.';
 	@override String get productQueryFailed => 'Der Preis konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.';
 	@override String get purchaseFailed => 'Der Kauf wurde nicht abgeschlossen. Versuche es erneut.';
 	@override String get restoreFailed => 'Der Store ist nicht erreichbar, daher konnte dein Kauf nicht wiederhergestellt werden. Versuche es erneut.';
-	@override String get nothingToRestore => 'Für dieses Store-Konto wurde kein Supporter-Kauf gefunden.';
+	@override String get nothingToRestore => 'Für dieses Store-Konto wurde kein Kauf des Design- und Symbolpakets gefunden.';
 }
 
 // Path: settings.hardwareTestSections
@@ -3546,6 +3552,7 @@ class _Translations$libraries$tabs$de extends Translations$libraries$tabs$en {
 	@override String get recommended => 'Empfohlen';
 	@override String get browse => 'Durchsuchen';
 	@override String get collections => 'Sammlungen';
+	@override String get genres => 'Genres';
 	@override String get playlists => 'Wiedergabelisten';
 }
 
@@ -3859,6 +3866,8 @@ class _Translations$explore$detail$de extends Translations$explore$detail$en {
 	@override String get watchOn => 'Ansehen auf';
 	@override String get watchTrailer => 'Trailer ansehen';
 	@override String openOn({required Object site}) => 'Auf ${site} öffnen';
+	@override String get trailerUnavailable => 'Der Trailer konnte auf diesem Gerät nicht geöffnet werden';
+	@override String get linkUnavailable => 'Der Link konnte auf diesem Gerät nicht geöffnet werden';
 	@override String get crew => 'Crew';
 	@override String get ratings => 'Bewertungen';
 	@override String get schedule => 'Sendetermine';
@@ -4304,8 +4313,8 @@ extension on TranslationsDe {
 			'appIcon.title' => 'App-Symbol',
 			'appIcon.defaultIcon' => 'Standard',
 			'appIcon.current' => 'Aktuelles Symbol',
-			'appIcon.locked' => 'Supporter-Vorteil',
-			'appIcon.lockedHint' => 'Alternative Symbole sind ein Supporter-Vorteil.',
+			'appIcon.locked' => 'Teil des Design- und Symbolpakets',
+			'appIcon.lockedHint' => 'Alternative Symbole sind Teil des Design- und Symbolpakets.',
 			'appIcon.changeFailed' => 'App-Symbol konnte nicht geändert werden',
 			'appIcon.launcherHint' => 'Das neue Symbol erscheint auf deinem Startbildschirm, sobald du Plebz verlässt.',
 			'appIcon.tvLauncherHint' => 'Das neue Banner erscheint, sobald du Plebz verlässt.',
@@ -4438,8 +4447,8 @@ extension on TranslationsDe {
 			'update.viewRelease' => 'Versionshinweise anzeigen',
 			'update.latestVersion' => 'Aktuellste Version installiert',
 			'update.checkFailed' => 'Fehler bei der Updateprüfung',
-			'supporter.title' => 'Plebz Supporter',
-			'supporter.intro' => 'Ein einmaliger Kauf, der die Entwicklung von Plebz unterstützt und kosmetische Extras freischaltet:',
+			'supporter.title' => 'Design- und Symbolpaket',
+			'supporter.intro' => 'Ein optionaler einmaliger Kauf mit kosmetischen Extras:',
 			'supporter.presetThemes' => 'Design-Vorlagen',
 			'supporter.presetThemesDescription' => 'Glut, Gletscher, Wald, Pflaume und Papier',
 			'supporter.customTheme' => 'Eigenes Design',
@@ -4450,17 +4459,17 @@ extension on TranslationsDe {
 			'supporter.loadingPrice' => 'Preis wird geladen …',
 			'supporter.restore' => 'Käufe wiederherstellen',
 			'supporter.pending' => 'Dein Kauf wartet auf Zahlung oder Genehmigung. Die Extras werden freigeschaltet, sobald der Store ihn abschließt.',
-			'supporter.thankYouTitle' => 'Danke, dass du Plebz unterstützt',
-			'supporter.thankYouBody' => 'Deine Supporter-Extras sind freigeschaltet.',
+			'supporter.thankYouTitle' => 'Danke für deinen Kauf',
+			'supporter.thankYouBody' => 'Das Design- und Symbolpaket ist freigeschaltet.',
 			'supporter.tileSubtitle' => 'Designs und App-Symbole mit einem einmaligen Kauf freischalten',
 			'supporter.tileSubtitleThemesOnly' => 'Designs mit einem einmaligen Kauf freischalten',
-			'supporter.tileUnlocked' => 'Danke für deine Unterstützung',
+			'supporter.tileUnlocked' => 'Freigeschaltet – danke für deinen Kauf',
 			'supporter.errors.storeUnavailable' => 'Käufe sind nicht verfügbar. Prüfe, ob du im Store angemeldet bist und Käufe auf diesem Gerät erlaubt sind.',
-			'supporter.errors.productNotFound' => 'Der Supporter-Kauf ist in deinem Store derzeit nicht verfügbar.',
+			'supporter.errors.productNotFound' => 'Das Design- und Symbolpaket ist in deinem Store derzeit nicht verfügbar.',
 			'supporter.errors.productQueryFailed' => 'Der Preis konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.',
 			'supporter.errors.purchaseFailed' => 'Der Kauf wurde nicht abgeschlossen. Versuche es erneut.',
 			'supporter.errors.restoreFailed' => 'Der Store ist nicht erreichbar, daher konnte dein Kauf nicht wiederhergestellt werden. Versuche es erneut.',
-			'supporter.errors.nothingToRestore' => 'Für dieses Store-Konto wurde kein Supporter-Kauf gefunden.',
+			'supporter.errors.nothingToRestore' => 'Für dieses Store-Konto wurde kein Kauf des Design- und Symbolpakets gefunden.',
 			'settings.title' => 'Einstellungen',
 			'settings.supportDeveloper' => 'Plezy unterstützen',
 			'settings.supportDeveloperDescription' => 'Per Liberapay spenden, um die Entwicklung zu fördern',
@@ -4773,6 +4782,7 @@ extension on TranslationsDe {
 			'settings.scopePlaybackSpeed' => 'Wiedergabegeschwindigkeit',
 			'settings.scopeShaderPreset' => 'Shader-Voreinstellung',
 			'settings.scopeAspectRatio' => 'Seitenverhältnis',
+			'settings.scopeZoom' => 'Zoom',
 			'settings.scopeSyncOffsets' => 'Ton- und Untertitel-Sync',
 			'settings.playerScopeOff' => 'Nicht speichern',
 			'settings.playerScopeGlobal' => 'Überall',
@@ -4811,9 +4821,9 @@ extension on TranslationsDe {
 			'settings.brandRowsHide' => 'Anbieter ausblenden',
 			'settings.appThemeVariant' => 'Design',
 			'settings.appThemeVariantStandard' => 'Original',
-			'settings.showLibraryPlaylistsTab' => 'Reiter „Wiedergabelisten“',
 			_ => null,
 		} ?? switch (path) {
+			'settings.showLibraryPlaylistsTab' => 'Reiter „Wiedergabelisten“',
 			'settings.showLibraryPlaylistsTabDescription' => 'Wiedergabelisten bleiben trotzdem erreichbar',
 			'settings.appThemeVariantGlas' => 'Glas',
 			'settings.appThemeVariantGlasDescription' => 'Glasflächen und schwebende Navigation',
@@ -4954,8 +4964,6 @@ extension on TranslationsDe {
 			'settings.tunneledPlaybackLiveTvDescription' => 'Meist besser aus, das Bild kann sonst einfrieren',
 			'settings.disableDolbyVision' => 'Dolby Vision ausschalten',
 			'settings.disableDolbyVisionDescription' => 'Spielt HDR10, für Fernseher ohne Dolby Vision',
-			'settings.mpvOsdPictureOnly' => 'Balken bei HDR schwarz halten',
-			'settings.mpvOsdPictureOnlyDescription' => 'Für Boxen, die sie grau zeigen; Untertitel liegen dann nie in den Balken.',
 			'settings.replayCaptions' => 'Untertitel beim Zurückspringen',
 			'settings.replayCaptionsDescription' => 'Zeigt sie nach einem Sprung zurück, bis die Stelle wieder erreicht ist.',
 			'settings.layoutMode' => 'Layout',
@@ -4980,8 +4988,8 @@ extension on TranslationsDe {
 			'themeEditor.customEmpty' => 'Noch nicht erstellt',
 			'themeEditor.editCustom' => 'Eigenes Design bearbeiten',
 			'themeEditor.editCustomDescription' => 'Jede Farbe selbst wählen',
-			'themeEditor.locked' => 'Mit Supporter freischalten',
-			'themeEditor.savedLocked' => 'Gespeichert – wird mit Supporter freigeschaltet',
+			'themeEditor.locked' => 'Mit dem Design- und Symbolpaket freischalten',
+			'themeEditor.savedLocked' => 'Gespeichert – wird mit dem Design- und Symbolpaket freigeschaltet',
 			'themeEditor.title' => 'Eigenes Design',
 			'themeEditor.startFrom' => 'Basierend auf',
 			'themeEditor.startFromDescription' => 'Alle Farben aus einem anderen Design übernehmen',
@@ -5294,7 +5302,8 @@ extension on TranslationsDe {
 			'videoControls.rotationLockButton' => 'Drehsperre',
 			'videoControls.lockScreen' => 'Bildschirm sperren',
 			'videoControls.screenLockButton' => 'Bildschirmsperre',
-			'videoControls.longPressToUnlock' => 'Lange drücken zum Entsperren',
+			'videoControls.tapToUnlock' => 'Zum Entsperren tippen',
+			'videoControls.tapAgainToUnlock' => 'Zum Entsperren noch einmal tippen',
 			'videoControls.timelineSlider' => 'Videozeitleiste',
 			'videoControls.volumeSlider' => 'Lautstärkepegel',
 			'videoControls.endsAt' => ({required Object time}) => 'Endet um ${time}',
@@ -5323,11 +5332,12 @@ extension on TranslationsDe {
 			'videoControls.subtitleDownloaded' => 'Untertitel heruntergeladen',
 			'videoControls.subtitleDownloadedNotApplied' => 'Der Untertitel wurde heruntergeladen, konnte aber nicht ausgewählt werden',
 			'videoControls.subtitleDownloadFailed' => 'Untertitel konnte nicht heruntergeladen werden',
+			'videoControls.subtitleDownloadTimedOut' => 'Der Untertitel ist nicht rechtzeitig erschienen. Der Download ist möglicherweise fehlgeschlagen',
 			'videoControls.searchLanguages' => 'Sprachen suchen...',
 			'videoControls.skipIntro' => 'Intro überspringen',
-			'videoControls.skipCredits' => 'Abspann überspringen',
 			_ => null,
 		} ?? switch (path) {
+			'videoControls.skipCredits' => 'Abspann überspringen',
 			'videoControls.nextEpisode' => 'Nächste Episode',
 			'videoControls.subtitleTrack' => ({required Object n}) => 'Spur ${n}',
 			'videoControls.subtitleFile' => ({required Object name}) => 'Untertitel ${name}',
@@ -5403,6 +5413,7 @@ extension on TranslationsDe {
 			'messages.switchingToCompatiblePlayer' => 'Wechsel zu einem kompatiblen Player …',
 			'messages.serverLimitTitle' => 'Wiedergabe fehlgeschlagen',
 			'messages.serverLimitBody' => 'Serverfehler (HTTP 500). Vermutlich hat ein Bandbreiten- oder Transkodierungslimit diese Sitzung abgelehnt. Bitte den Besitzer, das Limit anzupassen.',
+			'messages.serverLimitTranscode' => 'Transkodieren versuchen',
 			'messages.mediaUnreadableTitle' => 'Datei nicht verfügbar',
 			'messages.mediaUnreadableBody' => 'Der Server hat dieses Element gefunden, konnte seine Datei aber nicht lesen (HTTP 404). Die Datei wurde wahrscheinlich verschoben oder gelöscht, oder ihr Speicher ist offline. Bitte den Serverbesitzer, die Datei zu prüfen und die Mediathek neu zu scannen.',
 			'messages.serverBusyTitle' => 'Stream nicht verfügbar',
@@ -5596,6 +5607,7 @@ extension on TranslationsDe {
 			'discover.continueWatching' => 'Weiterschauen',
 			'discover.liveNow' => 'Jetzt live',
 			'discover.continueWatchingIn' => ({required Object library}) => 'Weiterschauen in ${library}',
+			'discover.selectVersion' => 'Version wählen',
 			'discover.nextUp' => 'Als Nächstes',
 			'discover.nextUpIn' => ({required Object library}) => 'Als Nächstes in ${library}',
 			'discover.recentlyAdded' => 'Kürzlich hinzugefügt',
@@ -5683,16 +5695,20 @@ extension on TranslationsDe {
 			'libraries.showLibrary' => 'Mediathek anzeigen',
 			'libraries.hideLibrary' => 'Mediathek ausblenden',
 			'libraries.libraryOptions' => 'Mediatheksoptionen',
+			'libraries.shuffleLibrary' => 'Bibliothek zufällig abspielen',
 			'libraries.content' => 'Mediatheksinhalt',
 			'libraries.selectLibrary' => 'Mediathek auswählen',
 			'libraries.filtersWithCount' => ({required Object count}) => 'Filter (${count})',
 			'libraries.noRecommendations' => 'Keine Empfehlungen verfügbar',
 			'libraries.noCollections' => 'Keine Sammlungen in dieser Mediathek',
+			'libraries.noGenres' => 'Keine Genres in dieser Bibliothek',
+			'libraries.allGenres' => 'Alle Genres',
 			'libraries.noFoldersFound' => 'Keine Ordner gefunden',
 			'libraries.folders' => 'Ordner',
 			'libraries.tabs.recommended' => 'Empfohlen',
 			'libraries.tabs.browse' => 'Durchsuchen',
 			'libraries.tabs.collections' => 'Sammlungen',
+			'libraries.tabs.genres' => 'Genres',
 			'libraries.tabs.playlists' => 'Wiedergabelisten',
 			'libraries.groupings.title' => 'Gruppierung',
 			'libraries.groupings.all' => 'Alle',
@@ -5833,6 +5849,8 @@ extension on TranslationsDe {
 			'explore.rows.popularAnime' => 'Beliebteste Anime',
 			'explore.rows.trending' => 'Angesagt',
 			'explore.rows.upcomingMovies' => 'Kommende Filme',
+			_ => null,
+		} ?? switch (path) {
 			'explore.rows.upcomingShows' => 'Kommende Serien',
 			'explore.rows.genres' => 'Genres',
 			'explore.rows.studios' => 'Studios',
@@ -5840,8 +5858,6 @@ extension on TranslationsDe {
 			'explore.rows.platforms' => 'Deine ausgewählten Dienste',
 			'explore.status.airing' => 'Laufend',
 			'explore.status.ended' => 'Beendet',
-			_ => null,
-		} ?? switch (path) {
 			'explore.status.canceled' => 'Abgesetzt',
 			'explore.status.upcoming' => 'Demnächst',
 			'explore.episodeCount' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('de'))(n, one: '${n} Folge', other: '${n} Folgen', ), 
@@ -5963,6 +5979,8 @@ extension on TranslationsDe {
 			'explore.detail.watchOn' => 'Ansehen auf',
 			'explore.detail.watchTrailer' => 'Trailer ansehen',
 			'explore.detail.openOn' => ({required Object site}) => 'Auf ${site} öffnen',
+			'explore.detail.trailerUnavailable' => 'Der Trailer konnte auf diesem Gerät nicht geöffnet werden',
+			'explore.detail.linkUnavailable' => 'Der Link konnte auf diesem Gerät nicht geöffnet werden',
 			'explore.detail.crew' => 'Crew',
 			'explore.detail.ratings' => 'Bewertungen',
 			'explore.detail.schedule' => 'Sendetermine',
@@ -6345,6 +6363,8 @@ extension on TranslationsDe {
 			'downloads.noDownloadsDescription' => 'Heruntergeladene Inhalte werden hier für die Offline-Wiedergabe angezeigt',
 			'downloads.downloadNow' => 'Herunterladen',
 			'downloads.deleteDownload' => 'Download löschen',
+			_ => null,
+		} ?? switch (path) {
 			'downloads.retryDownload' => 'Download wiederholen',
 			'downloads.downloadQueued' => 'Download in Warteschlange',
 			'downloads.downloadResumed' => 'Download fortgesetzt',
@@ -6354,8 +6374,6 @@ extension on TranslationsDe {
 			'downloads.episodesQueued' => ({required Object count}) => '${count} Episoden zum Download hinzugefügt',
 			'downloads.downloadDeleted' => 'Download gelöscht',
 			'downloads.deleteConfirm' => ({required Object title}) => '"${title}" von diesem Gerät löschen?',
-			_ => null,
-		} ?? switch (path) {
 			'downloads.deleteCollectionDownloads' => 'Downloads löschen',
 			'downloads.deleteCollectionDownloadsConfirm' => ({required Object title}) => 'Alle Downloads aus „${title}“ von diesem Gerät löschen?',
 			'downloads.collectionDownloadsDeleted' => 'Downloads gelöscht',
@@ -6859,6 +6877,8 @@ extension on TranslationsDe {
 			'services.pendingAuth.copyUrl' => 'Anmelde-URL kopieren',
 			'services.pendingAuth.urlCopied' => 'URL kopiert',
 			'services.libraryFilter.title' => 'Mediatheksfilter',
+			_ => null,
+		} ?? switch (path) {
 			'services.libraryFilter.subtitleAllSyncing' => 'Alle Mediatheken werden synchronisiert',
 			'services.libraryFilter.subtitleNoneSyncing' => 'Nichts wird synchronisiert',
 			'services.libraryFilter.subtitleBlocked' => ({required Object count}) => '${count} ausgeschlossen',
@@ -6868,8 +6888,6 @@ extension on TranslationsDe {
 			'services.libraryFilter.modeWhitelist' => 'Zulassungsliste',
 			'services.libraryFilter.modeHintBlacklist' => 'Alle Mediatheken außer den unten markierten synchronisieren.',
 			'services.libraryFilter.modeHintWhitelist' => 'Nur die unten markierten Mediatheken synchronisieren.',
-			_ => null,
-		} ?? switch (path) {
 			'services.libraryFilter.libraries' => 'Mediatheken',
 			'services.libraryFilter.noLibraries' => 'Keine Mediatheken verfügbar',
 			'services.tmdb.title' => 'TMDB',

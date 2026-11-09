@@ -1,8 +1,8 @@
 diff --git a/versions.json b/versions.json
-index 844a360..0b94289 100644
+index df3c6de..e98b1a8 100644
 --- a/versions.json
 +++ b/versions.json
-@@ -27,11 +27,11 @@
+@@ -28,11 +28,11 @@
      },
      "ffmpeg": {
        "kind": "git",
@@ -18,19 +18,19 @@ index 844a360..0b94289 100644
        "platforms": [
          "apple",
          "android",
-@@ -156,11 +156,11 @@
+@@ -169,11 +169,11 @@
      },
      "freetype": {
        "kind": "git",
 -      "version": "2.14.1",
-+      "version": "2.14.3",
++      "version": "2.15.0",
        "url": "https://gitlab.freedesktop.org/freetype/freetype",
 -      "ref": "VER-2-14-1",
 -      "commit": "526ec5c47b9ebccc4754c85ac0c0cdf7c85a5e9b",
 -      "provenance": "Official freedesktop GitLab annotated tag object 3bd82b5f543bc84ccf2b1d0cdb63b95218099ee6 (VER-2-14-1) dereferences to this root commit; the pinned version is carried over from libmpv-android's depinfo.",
-+      "ref": "VER-2-14-3",
-+      "commit": "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
-+      "provenance": "Plebz: bumped from 2.14.1 for the 2026 font-parsing fixes in 2.14.2/2.14.3 (CVE-2026-23865, CVE-2026-34268, CVE-2026-34282 and others); official freedesktop GitLab annotated tag object c740f0fda4274d6ffd2e5b64a25b06ef69803a07 (VER-2-14-3) dereferences to this root commit, resolved 2026-10-01 with git ls-remote.",
++      "ref": "VER-2-15-0",
++      "commit": "37515cf56ba3349656049edbed89ffc6f6466f2d",
++      "provenance": "Plebz: bumped from 2.14.1 for the 2026 font-parsing fixes in 2.14.2-2.15.0 (CVE-2026-23865, CVE-2026-34268, CVE-2026-34282, CVE-2026-95512 and others); official freedesktop GitLab annotated tag object 631ee12ce7693c9ba9ea33f0235da99218045420 (VER-2-15-0) dereferences to this root commit, resolved 2026-11-09 with git ls-remote.",
        "platforms": [
          "android"
        ],

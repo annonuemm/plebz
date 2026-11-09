@@ -92,19 +92,21 @@ val extractMpvNatives = tasks.register<Sync>("extractMpvNatives") {
 
 val media3Version = "1.11.1"
 // 8.0.3 for its security fixes; the libmpv tarballs carry the same release.
-// The digest is of ffmpeg.org's tarball, whose tree matches tag n8.0.3
-// (8ae0b34901ba) file for file.
+// The headers come from the n8.0.3 tag archive on GitHub (tree 8ae0b34901ba),
+// the host the mpv-android AAR and libdovi already come from.
 val mpvFfmpegVersion = "8.0.3"
-val mpvFfmpegSourceSha256 = "6136812ea6d4e68bdba27e33c2a94382711cdf4f8602ffef056ff792bd6f9818"
-val mpvFfmpegSourceUrl = "https://ffmpeg.org/releases/ffmpeg-$mpvFfmpegVersion.tar.xz"
+val mpvFfmpegSourceSha256 = "672183051a9ad4881a8a49311f76bd2f45fd560e836456d8b3c08e3d525baea7"
+val mpvFfmpegSourceUrl = "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n$mpvFfmpegVersion.tar.gz"
 val mpvFfmpegDevelopmentDir = layout.buildDirectory.dir("libmpv-ffmpeg-development").get().asFile
 
 // Build the Media3 JNI adapter against the same shared FFmpeg libraries that
 // libmpv packages. Headers are pinned to libmpv's FFmpeg version and remain
 // build-only; the APK contains one FFmpeg implementation for both players.
-// The AAR carries no headers, so they come from FFmpeg's release source: the
-// Media3 adapter uses none of the declarations mpv-build's patches change
-// (libavcodec/mediacodec.h, libavcodec/jni.h).
+// The AAR carries no headers, so they come from the FFmpeg tag mpv-build
+// builds (versions.json `ffmpeg`), served by GitHub like the AAR: downloads
+// from ffmpeg.org's release server failed CI runs. The Media3 adapter uses
+// none of the declarations mpv-build's patches change (libavcodec/mediacodec.h,
+// libavcodec/jni.h).
 val prepareMpvFfmpegDevelopment = tasks.register("prepareMpvFfmpegDevelopment") {
   dependsOn(extractMpvNatives)
   val manifest = File(mpvFfmpegDevelopmentDir, ".manifest")
@@ -130,7 +132,7 @@ val prepareMpvFfmpegDevelopment = tasks.register("prepareMpvFfmpegDevelopment") 
       "${mpvFfmpegDevelopmentDir.name}.staging-${UUID.randomUUID()}"
     )
     try {
-      val sourceArchive = File(staging, "ffmpeg-$mpvFfmpegVersion.tar.xz")
+      val sourceArchive = File(staging, "ffmpeg-$mpvFfmpegVersion.tar.gz")
       val includeDir = File(staging, "include")
       val nativeDir = File(staging, "native")
       staging.mkdirs()
@@ -148,7 +150,7 @@ val prepareMpvFfmpegDevelopment = tasks.register("prepareMpvFfmpegDevelopment") 
         providers.exec {
           commandLine(
             "tar",
-            "-xJf",
+            "-xzf",
             sourceArchive.absolutePath,
             "--strip-components=1",
             "-C",
@@ -489,7 +491,8 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders"
 
 dependencies {
   // mpv-build's mpv-android library: libmpv, FFmpeg and the JNI glue with
-  // its Kotlin API (com.edde746.mpv).
+  // its Kotlin API (com.edde746.mpv), including the playback policies the
+  // mpv core routes with (GpuVoPolicy, MediaCodecQuery, VideoRectPolicy).
   implementation(mpvAarDependency)
   mpvAarNatives(mpvAarDependency)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

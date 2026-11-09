@@ -56,7 +56,6 @@ class PlaybackSettingsScreen extends StatelessWidget {
         PlebzPrefs.matchDisplayResolution,
         SettingsService.audioChannelLimit,
         PlebzPrefs.disableDolbyVision,
-        PlebzPrefs.mpvOsdPictureOnly,
       ],
       builder: (context) {
         final svc = SettingsService.instance;
@@ -85,6 +84,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
             PlatformDetector.isAppleTV() ||
             (Platform.isWindows &&
                 (svc.read(SettingsService.matchRefreshRate) || svc.read(SettingsService.matchDynamicRange))) ||
+            (Platform.isMacOS && svc.read(SettingsService.matchRefreshRate)) ||
             (androidTv &&
                 (svc.read(SettingsService.matchContentFrameRate) || svc.read(PlebzPrefs.matchDisplayResolution)));
 
@@ -118,7 +118,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 children: [
                   if (androidTv) _matchContentFrameRateTile(),
                   if (androidTv) _matchDisplayResolutionTile(),
-                  if (Platform.isWindows) _matchRefreshRateTile(),
+                  if (Platform.isWindows || Platform.isMacOS) _matchRefreshRateTile(),
                   if (Platform.isWindows) _matchDynamicRangeTile(),
                   if (dolbyVisionSettled) _disableDolbyVisionTile(),
                   // Nothing left to choose once Dolby Vision is off entirely.
@@ -177,8 +177,6 @@ class PlaybackSettingsScreen extends StatelessWidget {
                   if (showDisplaySwitchDelay) _displaySwitchDelayTile(),
                   // mpv-only: ExoPlayer always leaves the conversion to the device.
                   if (Platform.isAndroid && mpvInUse) _hdrSdrConversionTile(),
-                  // mpv's subtitle plane over the picture only (Plebz).
-                  if (Platform.isAndroid && mpvInUse) _mpvOsdPictureOnlyTile(),
                 ],
               ),
 
@@ -268,6 +266,11 @@ class PlaybackSettingsScreen extends StatelessWidget {
         pref: SettingsService.boxFitScope,
         icon: Symbols.aspect_ratio_rounded,
         title: t.settings.scopeAspectRatio,
+      ),
+      _playerScopeTile(
+        pref: SettingsService.videoZoomScope,
+        icon: Symbols.zoom_in_rounded,
+        title: t.settings.scopeZoom,
       ),
       _playerScopeTile(
         pref: SettingsService.syncOffsetScope,
@@ -679,13 +682,6 @@ class PlaybackSettingsScreen extends StatelessWidget {
     icon: Symbols.replay_10_rounded,
     title: t.settings.replayCaptions,
     subtitle: t.settings.replayCaptionsDescription,
-  );
-
-  Widget _mpvOsdPictureOnlyTile() => SettingSwitchTile(
-    pref: PlebzPrefs.mpvOsdPictureOnly,
-    icon: Symbols.crop_landscape_rounded,
-    title: t.settings.mpvOsdPictureOnly,
-    subtitle: t.settings.mpvOsdPictureOnlyDescription,
   );
 
   Widget _dvConversionModeTile() => SettingSelectionTile<DvConversionModePreference>(

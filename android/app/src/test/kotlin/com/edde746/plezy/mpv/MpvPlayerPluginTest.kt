@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import com.edde746.mpv.EndFileReason
+import com.edde746.mpv.GpuVoPolicy
 import com.edde746.mpv.LogLevel
 import com.edde746.mpv.MpvEvent
 import com.edde746.mpv.MpvException
@@ -1275,48 +1276,6 @@ class MpvPlayerPluginTest {
   }
 
   @Test
-  fun osdPictureOnlyShrinksThePlaneToThePictureAndBack() {
-    val writes = ConcurrentLinkedQueue<Pair<String, String>>()
-    val core = testVideoCore { name, value -> writes.add(name to value) }
-    val container = installVideoRectViews(core)
-    val hole = PlayerSurfaceHost.createLetterboxHole(getCoreField(core, "context") as Activity)
-    container.addView(hole, 0)
-    setCoreField(core, "letterboxHole", hole)
-    setCoreField(core, "videoDisplayWidth", 1000)
-    setCoreField(core, "videoDisplayHeight", 500)
-    assertEquals(View.GONE, hole.visibility)
-    setCoreField(core, "osdOverPictureOnly", true)
-
-    // Letterboxed: the plane covers the picture alone, so no bar to fill, and
-    // the empty plane under it keeps the whole container clear of the window.
-    applyAndLayoutVideoRect(core, container)
-    applyAndLayoutVideoRect(core, container)
-    awaitCondition { writes.contains("vo-mediacodec-video-rect" to "1001,500,0,0,1001,500") }
-    val osd = getCoreField(core, "osdSurfaceView") as SurfaceView
-    assertEquals(1001, osd.width)
-    assertEquals(500, osd.height)
-    assertEquals(View.VISIBLE, hole.visibility)
-    assertEquals(1001, hole.width)
-    assertEquals(701, hole.height)
-
-    // Cover: the plane stays within the screen, the picture overflows it.
-    setCoreField(core, "videoPanscan", 1f)
-    applyAndLayoutVideoRect(core, container)
-    applyAndLayoutVideoRect(core, container)
-    awaitCondition { writes.contains("vo-mediacodec-video-rect" to "1001,701,-200,0,1202,701") }
-
-    // Off again: back to the full container and its letterbox.
-    setCoreField(core, "videoPanscan", 0f)
-    setCoreField(core, "osdOverPictureOnly", false)
-    applyAndLayoutVideoRect(core, container)
-    applyAndLayoutVideoRect(core, container)
-    awaitCondition { writes.contains("vo-mediacodec-video-rect" to "1001,701,0,100,1001,600") }
-    assertEquals(701, osd.height)
-    assertEquals(View.GONE, hole.visibility)
-    core.dispose()
-  }
-
-  @Test
   fun pausedGeometryCoalescesLayoutAndReplaysForNewOutput() {
     val writes = ConcurrentLinkedQueue<Pair<String, String>>()
     val core = testVideoCore { name, value -> writes.add(name to value) }
@@ -1781,7 +1740,7 @@ class MpvPlayerPluginTest {
   @Test
   fun voTargetFollowsTheActiveReasonSet() {
     // Reason precedence through the real property-write path: DV reshaping
-    // outranks HDR-on-SDR, dropping the winner falls back to the reason still
+    // outranks HDR tone-mapping, dropping the winner falls back to the reason still
     // active, and dropping the last one returns the session to the plane.
     val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     val writes = ConcurrentLinkedQueue<Pair<String, String>>()
@@ -1792,8 +1751,8 @@ class MpvPlayerPluginTest {
 
     fun lastVo(): String? = writes.toList().lastOrNull { it.first == "vo" }?.second
 
-    // HDR-on-SDR raises first, then the DV router wins the arbitration.
-    invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_HDR_SDR, true)
+    // HDR tone-mapping raises first, then the DV router wins the arbitration.
+    invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_TONE_MAP, true)
     invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_DV_RESHAPE, true)
     awaitCondition { lastVo() == "gpu-next" }
     assertEquals("gpu-next", lastVo())
@@ -1805,7 +1764,7 @@ class MpvPlayerPluginTest {
     assertEquals("gpu", lastVo())
 
     // Last reason dropping returns the session to the video plane.
-    invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_HDR_SDR, false)
+    invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_TONE_MAP, false)
     awaitCondition { lastVo() == "mediacodec" }
     assertEquals("mediacodec", lastVo())
   }
@@ -1828,13 +1787,13 @@ class MpvPlayerPluginTest {
       }
     }
 
-    invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_HDR_SDR, true)
+    invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_TONE_MAP, true)
     invokeSetGpuVoRequirement(core, GpuVoPolicy.REASON_SHADERS, true)
 
     val logged = routes.toList()
     assertEquals(2, logged.size)
     assertTrue(logged[0].contains("mediacodec -> gpu"))
-    assertTrue(logged[1].contains(GpuVoPolicy.REASON_HDR_SDR))
+    assertTrue(logged[1].contains(GpuVoPolicy.REASON_TONE_MAP))
     assertTrue(logged[1].contains(GpuVoPolicy.REASON_SHADERS))
   }
 
@@ -2145,7 +2104,7 @@ class MpvPlayerPluginTest {
     // FFmpeg hevc_mediacodec options. Robolectric reports no Dolby Vision
     // display and no file is loaded, so `auto` takes the no-DV branch for a
     // file with no DOVI record deterministically; the per-file answer for a
-    // loaded P5/P8 is GpuVoPolicyTest's.
+    // loaded P5/P8 is mpv-android's GpuVoPolicyTest's.
     val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     val writes = ConcurrentLinkedQueue<Pair<String, String>>()
     val core = MpvPlayerCore(activity, audioOnly = false, propertyWriter = { name, value ->

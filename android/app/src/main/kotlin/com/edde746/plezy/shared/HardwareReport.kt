@@ -10,6 +10,7 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.view.Display
+import com.edde746.mpv.MediaCodecQuery
 import com.edde746.plezy.TvDetection
 import kotlin.math.roundToInt
 

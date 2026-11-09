@@ -914,7 +914,7 @@ class _GroupColumnRowState extends State<_GroupColumnRow> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       child: DecoratedBox(
-        decoration: FocusTheme.focusBackgroundDecoration(isFocused: showFocus, borderRadius: 10),
+        decoration: FocusTheme.focusBackgroundDecoration(context, isFocused: showFocus, borderRadius: 10),
         // The row's ink paints on the nearest Material; this one, not one
         // under the fill, where the fill would hide it.
         child: Material(type: MaterialType.transparency, child: keyed),

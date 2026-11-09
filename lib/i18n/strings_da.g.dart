@@ -115,8 +115,8 @@ class _Translations$appIcon$da extends Translations$appIcon$en {
 	@override String get title => 'Appikon';
 	@override String get defaultIcon => 'Standard';
 	@override String get current => 'Nuværende ikon';
-	@override String get locked => 'Supporter-fordel';
-	@override String get lockedHint => 'Alternative ikoner er en Supporter-fordel.';
+	@override String get locked => 'Del af Tema- og ikonpakken';
+	@override String get lockedHint => 'Alternative ikoner er en del af Tema- og ikonpakken.';
 	@override String get changeFailed => 'Kunne ikke ændre appikonet';
 	@override String get launcherHint => 'Det nye ikon vises på din startskærm, når du forlader Plebz.';
 	@override String get tvLauncherHint => 'Det nye banner vises, når du forlader Plebz. Android TV kan blive ved med at vise det gamle, indtil tv\'et genstartes.';
@@ -246,8 +246,8 @@ class _Translations$supporter$da extends Translations$supporter$en {
 	final TranslationsDa _root; // ignore: unused_field
 
 	// Translations
-	@override String get title => 'Plebz Supporter';
-	@override String get intro => 'Et engangskøb, der støtter udviklingen af Plebz og låser op for kosmetiske tilføjelser:';
+	@override String get title => 'Tema- og ikonpakke';
+	@override String get intro => 'Et valgfrit engangskøb med kosmetiske tilføjelser:';
 	@override String get presetThemes => 'Forudindstillede temaer';
 	@override String get presetThemesDescription => 'Glød, Gletsjer, Skov, Blomme og Papir';
 	@override String get customTheme => 'Brugerdefineret tema';
@@ -258,11 +258,11 @@ class _Translations$supporter$da extends Translations$supporter$en {
 	@override String get loadingPrice => 'Indlæser pris...';
 	@override String get restore => 'Gendan køb';
 	@override String get pending => 'Dit køb afventer betaling eller godkendelse. Tilføjelserne låses op, så snart butikken har gennemført det.';
-	@override String get thankYouTitle => 'Tak for din støtte til Plebz';
-	@override String get thankYouBody => 'Dine Supporter-tilføjelser er låst op.';
+	@override String get thankYouTitle => 'Tak for dit køb';
+	@override String get thankYouBody => 'Tema- og ikonpakken er låst op.';
 	@override String get tileSubtitle => 'Lås temaer og appikoner op med et engangskøb';
 	@override String get tileSubtitleThemesOnly => 'Lås temaer op med et engangskøb';
-	@override String get tileUnlocked => 'Tak for din støtte';
+	@override String get tileUnlocked => 'Låst op — tak for dit køb';
 	@override late final _Translations$supporter$errors$da errors = _Translations$supporter$errors$da._(_root);
 }
 
@@ -600,6 +600,7 @@ class _Translations$settings$da extends Translations$settings$en {
 	@override String get scopePlaybackSpeed => 'Afspilningshastighed';
 	@override String get scopeShaderPreset => 'Shader-forudindstilling';
 	@override String get scopeAspectRatio => 'Billedformat';
+	@override String get scopeZoom => 'Zoom';
 	@override String get scopeSyncOffsets => 'Synkronisering af lyd og undertekster';
 	@override String get playerScopeOff => 'Gem ikke';
 	@override String get playerScopeGlobal => 'Overalt';
@@ -621,8 +622,8 @@ class _Translations$themeEditor$da extends Translations$themeEditor$en {
 	@override String get customEmpty => 'Ikke oprettet endnu';
 	@override String get editCustom => 'Rediger brugerdefineret tema';
 	@override String get editCustomDescription => 'Vælg selv alle farver';
-	@override String get locked => 'Lås op med Supporter';
-	@override String get savedLocked => 'Gemt — låses op med Supporter';
+	@override String get locked => 'Lås op med Tema- og ikonpakken';
+	@override String get savedLocked => 'Gemt — låses op med Tema- og ikonpakken';
 	@override String get title => 'Brugerdefineret tema';
 	@override String get startFrom => 'Start fra';
 	@override String get startFromDescription => 'Kopiér alle farver fra et andet tema';
@@ -984,7 +985,6 @@ class _Translations$videoControls$da extends Translations$videoControls$en {
 	@override String get rotationLockButton => 'Rotationslås';
 	@override String get lockScreen => 'Lås skærm';
 	@override String get screenLockButton => 'Skærmlås';
-	@override String get longPressToUnlock => 'Hold nede for at låse op';
 	@override String get timelineSlider => 'Videotidslinje';
 	@override String get volumeSlider => 'Lydstyrkeniveau';
 	@override String endsAt({required Object time}) => 'Slutter kl. ${time}';
@@ -1006,6 +1006,7 @@ class _Translations$videoControls$da extends Translations$videoControls$en {
 	@override String get subtitleDownloaded => 'Undertekst downloadet';
 	@override String get subtitleDownloadedNotApplied => 'Underteksten blev downloadet, men kunne ikke vælges';
 	@override String get subtitleDownloadFailed => 'Kunne ikke downloade undertekst';
+	@override String get subtitleDownloadTimedOut => 'Underteksten dukkede ikke op i tide. Downloaden er muligvis mislykkedes';
 	@override String get searchLanguages => 'Søg sprog...';
 	@override String get skipIntro => 'Spring intro over';
 	@override String get skipCredits => 'Spring rulletekster over';
@@ -2539,11 +2540,11 @@ class _Translations$supporter$errors$da extends Translations$supporter$errors$en
 
 	// Translations
 	@override String get storeUnavailable => 'Køb er ikke tilgængelige. Tjek, at du er logget ind i butikken, og at køb er tilladt på denne enhed.';
-	@override String get productNotFound => 'Supporter-købet er ikke tilgængeligt i din butik lige nu.';
+	@override String get productNotFound => 'Tema- og ikonpakken er ikke tilgængelig i din butik lige nu.';
 	@override String get productQueryFailed => 'Kunne ikke indlæse prisen. Tjek din forbindelse, og prøv igen.';
 	@override String get purchaseFailed => 'Købet blev ikke gennemført. Prøv igen.';
 	@override String get restoreFailed => 'Kunne ikke kontakte butikken for at gendanne dit køb. Prøv igen.';
-	@override String get nothingToRestore => 'Der blev ikke fundet noget Supporter-køb for denne butikskonto.';
+	@override String get nothingToRestore => 'Der blev ikke fundet noget køb af Tema- og ikonpakken for denne butikskonto.';
 }
 
 // Path: themeEditor.slots
@@ -3042,6 +3043,8 @@ class _Translations$explore$detail$da extends Translations$explore$detail$en {
 	@override String get watchOn => 'Se på';
 	@override String get watchTrailer => 'Se trailer';
 	@override String openOn({required Object site}) => 'Åbn på ${site}';
+	@override String get trailerUnavailable => 'Kunne ikke åbne traileren på denne enhed';
+	@override String get linkUnavailable => 'Kunne ikke åbne linket på denne enhed';
 	@override String get crew => 'Stab';
 	@override String get ratings => 'Bedømmelser';
 	@override String get schedule => 'Program';
@@ -3397,8 +3400,8 @@ extension on TranslationsDa {
 			'appIcon.title' => 'Appikon',
 			'appIcon.defaultIcon' => 'Standard',
 			'appIcon.current' => 'Nuværende ikon',
-			'appIcon.locked' => 'Supporter-fordel',
-			'appIcon.lockedHint' => 'Alternative ikoner er en Supporter-fordel.',
+			'appIcon.locked' => 'Del af Tema- og ikonpakken',
+			'appIcon.lockedHint' => 'Alternative ikoner er en del af Tema- og ikonpakken.',
 			'appIcon.changeFailed' => 'Kunne ikke ændre appikonet',
 			'appIcon.launcherHint' => 'Det nye ikon vises på din startskærm, når du forlader Plebz.',
 			'appIcon.tvLauncherHint' => 'Det nye banner vises, når du forlader Plebz. Android TV kan blive ved med at vise det gamle, indtil tv\'et genstartes.',
@@ -3528,8 +3531,8 @@ extension on TranslationsDa {
 			'update.viewRelease' => 'Vis udgivelse',
 			'update.latestVersion' => 'Du har den nyeste version',
 			'update.checkFailed' => 'Kunne ikke søge efter opdateringer',
-			'supporter.title' => 'Plebz Supporter',
-			'supporter.intro' => 'Et engangskøb, der støtter udviklingen af Plebz og låser op for kosmetiske tilføjelser:',
+			'supporter.title' => 'Tema- og ikonpakke',
+			'supporter.intro' => 'Et valgfrit engangskøb med kosmetiske tilføjelser:',
 			'supporter.presetThemes' => 'Forudindstillede temaer',
 			'supporter.presetThemesDescription' => 'Glød, Gletsjer, Skov, Blomme og Papir',
 			'supporter.customTheme' => 'Brugerdefineret tema',
@@ -3540,17 +3543,17 @@ extension on TranslationsDa {
 			'supporter.loadingPrice' => 'Indlæser pris...',
 			'supporter.restore' => 'Gendan køb',
 			'supporter.pending' => 'Dit køb afventer betaling eller godkendelse. Tilføjelserne låses op, så snart butikken har gennemført det.',
-			'supporter.thankYouTitle' => 'Tak for din støtte til Plebz',
-			'supporter.thankYouBody' => 'Dine Supporter-tilføjelser er låst op.',
+			'supporter.thankYouTitle' => 'Tak for dit køb',
+			'supporter.thankYouBody' => 'Tema- og ikonpakken er låst op.',
 			'supporter.tileSubtitle' => 'Lås temaer og appikoner op med et engangskøb',
 			'supporter.tileSubtitleThemesOnly' => 'Lås temaer op med et engangskøb',
-			'supporter.tileUnlocked' => 'Tak for din støtte',
+			'supporter.tileUnlocked' => 'Låst op — tak for dit køb',
 			'supporter.errors.storeUnavailable' => 'Køb er ikke tilgængelige. Tjek, at du er logget ind i butikken, og at køb er tilladt på denne enhed.',
-			'supporter.errors.productNotFound' => 'Supporter-købet er ikke tilgængeligt i din butik lige nu.',
+			'supporter.errors.productNotFound' => 'Tema- og ikonpakken er ikke tilgængelig i din butik lige nu.',
 			'supporter.errors.productQueryFailed' => 'Kunne ikke indlæse prisen. Tjek din forbindelse, og prøv igen.',
 			'supporter.errors.purchaseFailed' => 'Købet blev ikke gennemført. Prøv igen.',
 			'supporter.errors.restoreFailed' => 'Kunne ikke kontakte butikken for at gendanne dit køb. Prøv igen.',
-			'supporter.errors.nothingToRestore' => 'Der blev ikke fundet noget Supporter-køb for denne butikskonto.',
+			'supporter.errors.nothingToRestore' => 'Der blev ikke fundet noget køb af Tema- og ikonpakken for denne butikskonto.',
 			'settings.title' => 'Indstillinger',
 			'settings.supportDeveloper' => 'Støt Plezy',
 			'settings.supportDeveloperDescription' => 'Doner via Liberapay for at finansiere udviklingen',
@@ -3878,6 +3881,7 @@ extension on TranslationsDa {
 			'settings.scopePlaybackSpeed' => 'Afspilningshastighed',
 			'settings.scopeShaderPreset' => 'Shader-forudindstilling',
 			'settings.scopeAspectRatio' => 'Billedformat',
+			'settings.scopeZoom' => 'Zoom',
 			'settings.scopeSyncOffsets' => 'Synkronisering af lyd og undertekster',
 			'settings.playerScopeOff' => 'Gem ikke',
 			'settings.playerScopeGlobal' => 'Overalt',
@@ -3890,8 +3894,8 @@ extension on TranslationsDa {
 			'themeEditor.customEmpty' => 'Ikke oprettet endnu',
 			'themeEditor.editCustom' => 'Rediger brugerdefineret tema',
 			'themeEditor.editCustomDescription' => 'Vælg selv alle farver',
-			'themeEditor.locked' => 'Lås op med Supporter',
-			'themeEditor.savedLocked' => 'Gemt — låses op med Supporter',
+			'themeEditor.locked' => 'Lås op med Tema- og ikonpakken',
+			'themeEditor.savedLocked' => 'Gemt — låses op med Tema- og ikonpakken',
 			'themeEditor.title' => 'Brugerdefineret tema',
 			'themeEditor.startFrom' => 'Start fra',
 			'themeEditor.startFromDescription' => 'Kopiér alle farver fra et andet tema',
@@ -3904,9 +3908,9 @@ extension on TranslationsDa {
 			'themeEditor.slots.textMuted' => 'Sekundær tekst',
 			'themeEditor.slots.accent' => 'Accentfarve',
 			'themeEditor.opacity' => 'Opacitet',
-			'themeEditor.hexHint' => '#RRGGBB eller #AARRGGBB',
 			_ => null,
 		} ?? switch (path) {
+			'themeEditor.hexHint' => '#RRGGBB eller #AARRGGBB',
 			'themeEditor.fromOtherThemes' => 'Fra andre temaer',
 			'themeEditor.swatchLabel' => ({required Object color, required Object theme}) => '${color} (${theme})',
 			'themeEditor.contrast.textOnBg' => 'Tekst på baggrund',
@@ -4200,7 +4204,6 @@ extension on TranslationsDa {
 			'videoControls.rotationLockButton' => 'Rotationslås',
 			'videoControls.lockScreen' => 'Lås skærm',
 			'videoControls.screenLockButton' => 'Skærmlås',
-			'videoControls.longPressToUnlock' => 'Hold nede for at låse op',
 			'videoControls.timelineSlider' => 'Videotidslinje',
 			'videoControls.volumeSlider' => 'Lydstyrkeniveau',
 			'videoControls.endsAt' => ({required Object time}) => 'Slutter kl. ${time}',
@@ -4229,6 +4232,7 @@ extension on TranslationsDa {
 			'videoControls.subtitleDownloaded' => 'Undertekst downloadet',
 			'videoControls.subtitleDownloadedNotApplied' => 'Underteksten blev downloadet, men kunne ikke vælges',
 			'videoControls.subtitleDownloadFailed' => 'Kunne ikke downloade undertekst',
+			'videoControls.subtitleDownloadTimedOut' => 'Underteksten dukkede ikke op i tide. Downloaden er muligvis mislykkedes',
 			'videoControls.searchLanguages' => 'Søg sprog...',
 			'videoControls.skipIntro' => 'Spring intro over',
 			'videoControls.skipCredits' => 'Spring rulletekster over',
@@ -4418,9 +4422,9 @@ extension on TranslationsDa {
 			'connections.sectionTitle' => 'Forbindelser',
 			'connections.addConnection' => 'Tilføj forbindelse',
 			'connections.addConnectionSubtitleNoProfile' => 'Log ind med Plex eller forbind til en Jellyfin- eller Emby-server',
-			'connections.addConnectionSubtitleScoped' => ({required Object displayName}) => 'Føj til ${displayName}: Plex, Jellyfin, Emby eller en anden profilforbindelse',
 			_ => null,
 		} ?? switch (path) {
+			'connections.addConnectionSubtitleScoped' => ({required Object displayName}) => 'Føj til ${displayName}: Plex, Jellyfin, Emby eller en anden profilforbindelse',
 			'connections.sessionExpiredOne' => ({required Object name}) => 'Sessionen er udløbet for ${name}',
 			'connections.sessionExpiredMany' => ({required Object count}) => 'Sessionerne er udløbet for ${count} servere',
 			'connections.accessDeniedOne' => ({required Object name}) => '${name} nægtede adgang for denne konto',
@@ -4833,6 +4837,8 @@ extension on TranslationsDa {
 			'explore.detail.watchOn' => 'Se på',
 			'explore.detail.watchTrailer' => 'Se trailer',
 			'explore.detail.openOn' => ({required Object site}) => 'Åbn på ${site}',
+			'explore.detail.trailerUnavailable' => 'Kunne ikke åbne traileren på denne enhed',
+			'explore.detail.linkUnavailable' => 'Kunne ikke åbne linket på denne enhed',
 			'explore.detail.crew' => 'Stab',
 			'explore.detail.ratings' => 'Bedømmelser',
 			'explore.detail.schedule' => 'Program',
@@ -4930,11 +4936,11 @@ extension on TranslationsDa {
 			'liveTv.recordSettings.keepUpTo' => 'Afsnit der skal beholdes',
 			'liveTv.recordSettings.keepUpToHint' => '0 beholder alle afsnit',
 			'liveTv.startingInMinutes' => ({required Object minutes}) => 'Starter om ${minutes} min',
+			_ => null,
+		} ?? switch (path) {
 			'liveTv.dayAtTime' => ({required Object day, required Object time}) => '${day} kl. ${time}',
 			'liveTv.invalidPlaybackData' => ({required Object product}) => '${product} returnerede ugyldige afspilningsdata for Live TV',
 			'liveTv.failedToStartChannel' => 'Kunne ikke starte livekanalen',
-			_ => null,
-		} ?? switch (path) {
 			'liveTv.failedToBuildStreamUrl' => 'Kunne ikke oprette stream-URL\'en',
 			'liveTv.playbackStartFailed' => ({required Object reason}) => 'Kunne ikke starte kanalen: ${reason}',
 			'liveTv.channelSwitchFailed' => ({required Object reason}) => 'Kunne ikke skifte kanal: ${reason}',
@@ -5444,11 +5450,11 @@ extension on TranslationsDa {
 			'performanceOverlay.decoderSoftware' => 'Software',
 			'performanceOverlay.decoderHardware' => 'Hardware',
 			'performanceOverlay.tunnelingActive' => 'Aktiv',
+			_ => null,
+		} ?? switch (path) {
 			'performanceOverlay.dvRpuFailed' => ({required Object converted, required Object failures}) => '${converted} (${failures} mislykkedes)',
 			'externalPlayer.title' => 'Ekstern afspiller',
 			'externalPlayer.useExternalPlayer' => 'Brug ekstern afspiller',
-			_ => null,
-		} ?? switch (path) {
 			'externalPlayer.useExternalPlayerDescription' => 'Åbn videoer i en anden app',
 			'externalPlayer.selectPlayer' => 'Vælg afspiller',
 			'externalPlayer.customPlayers' => 'Brugerdefinerede afspillere',

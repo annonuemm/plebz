@@ -11,6 +11,7 @@ import '../../media/media_kind.dart';
 import '../../media/media_server_client.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/external_ids.dart';
+import '../../utils/lru_map.dart';
 import '../settings_service.dart';
 import 'tmdb_client.dart';
 
@@ -69,13 +70,14 @@ class TmdbFillInService {
   final AppDatabase _db;
   final TmdbClient Function(String credential) _clientFactory;
 
-  /// Answers already resolved this session, including empty ones.
-  final Map<String, TmdbFillIn> _resolved = {};
+  /// Answers already resolved this session, including empty ones. Bounded
+  /// above [warmUp]'s 2000: an evicted answer is read from the database again.
+  final LruMap<String, TmdbFillIn> _resolved = LruMap(3000);
   final Map<String, Future<TmdbFillIn>> _inFlight = {};
 
   /// Filmographies by person name, for this session only: they are large, and
-  /// which titles the viewer owns can change under them.
-  final Map<String, List<TmdbCredit>> _filmographies = {};
+  /// which titles the viewer owns can change under them. The last few only.
+  final LruMap<String, List<TmdbCredit>> _filmographies = LruMap(16);
   final Map<String, Future<List<TmdbCredit>>> _filmographyLoads = {};
 
   TmdbClient? _client;

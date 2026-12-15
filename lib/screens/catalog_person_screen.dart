@@ -32,6 +32,7 @@ import '../widgets/focusable_tab_chip.dart';
 import '../widgets/loading_indicator_box.dart';
 import '../widgets/optimized_media_image.dart';
 import '../widgets/overlay_sheet.dart';
+import '../navigation/detail_page_budget.dart';
 import 'catalog_person_stage.dart';
 import 'focusable_detail_screen_mixin.dart';
 import 'libraries/content_state_builder.dart';
@@ -614,8 +615,11 @@ class _CatalogPersonScreenState extends State<CatalogPersonScreen>
     setState(() => _owned = [..._owned]..[index] = (item: updated, credit: _owned[index].credit));
   }
 
+  // Plebz: counts against the detail page budget (see [DetailPageBudget]).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DetailPageBudgetScope(child: _buildPersonPage(context));
+
+  Widget _buildPersonPage(BuildContext context) {
     if (_usesStage(context)) return _buildStage();
     return buildDetailScaffold(
       slivers: [

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:cached_network_image_ce/cached_network_image.dart'
-    show FileResponse, HttpInterceptor, HttpRequestData, HttpRequestHandler;
+    show FileInfo, FileResponse, HttpInterceptor, HttpRequestData, HttpRequestHandler;
 // CE's public conditional export hides the IO-only httpClientFactory parameter
 // behind a narrower unsupported-platform stub.
 // ignore: implementation_imports
@@ -41,19 +41,76 @@ class PlexImageCacheManager extends ce_cache.DefaultCacheManager {
     : this.forTesting(
         httpClientFactory: () => _SharedHttpClient(_artworkHttpClient.inner, _artworkRequestLimiter),
         cacheDirectoryProvider: getApplicationCacheDirectory,
+        isIdle: () => _artworkRequestLimiter.isIdle,
       );
 
   @visibleForTesting
   PlexImageCacheManager.forTesting({
     required http.Client Function() httpClientFactory,
     required ce_cache.CacheDirectoryProvider cacheDirectoryProvider,
-  }) : super(
+    bool Function()? isIdle,
+    super.maxNrOfCacheObjects = 3000,
+  }) : _isIdle = isIdle ?? _alwaysIdle,
+       super(
          stalePeriod: const Duration(days: 14),
-         maxNrOfCacheObjects: 3000,
          httpClientFactory: httpClientFactory,
          cacheDirectoryProvider: cacheDirectoryProvider,
          httpInterceptors: const [_ArtworkCredentialInterceptor()],
        );
+
+  static bool _alwaysIdle() => true;
+
+  // Plebz: CE trims its store to [maxNrOfCacheObjects] and [stalePeriod] only
+  // when it opens it, and a TV box keeps the process alive for days, so the
+  // artwork folder grew without bound. [trimStore] closes the store while
+  // nothing loads; reopening it runs that same trim. Requests that arrive
+  // meanwhile wait for [_trimGate].
+  final bool Function() _isIdle;
+  Completer<void>? _trimGate;
+
+  /// Closes and reopens the store, which drops what is past [stalePeriod] and
+  /// the oldest entries beyond [maxNrOfCacheObjects]. Does nothing (false)
+  /// while artwork is loading. [settle] lets a download that just finished
+  /// write its entry first.
+  Future<bool> trimStore({Duration settle = const Duration(seconds: 2)}) async {
+    if (_trimGate != null || !_isIdle()) return false;
+    await Future<void>.delayed(settle);
+    if (_trimGate != null || !_isIdle()) return false;
+    final gate = _trimGate = Completer<void>();
+    try {
+      await super.dispose();
+      // Reopens the store; its sweep then runs in the background.
+      await super.getFileFromCache(_trimProbeKey);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _trimGate = null;
+      gate.complete();
+    }
+  }
+
+  static const _trimProbeKey = 'plebz-trim-probe';
+
+  Future<void> _afterTrim() => _trimGate?.future ?? Future<void>.value();
+
+  @override
+  Future<FileInfo?> getFileFromCache(String key, {bool ignoreMemCache = false}) async {
+    await _afterTrim();
+    return super.getFileFromCache(key, ignoreMemCache: ignoreMemCache);
+  }
+
+  @override
+  Future<void> removeFile(String key) async {
+    await _afterTrim();
+    return super.removeFile(key);
+  }
+
+  @override
+  Future<void> emptyCache() async {
+    await _afterTrim();
+    return super.emptyCache();
+  }
 
   /// Artwork URLs carry the server token in their query (see
   /// [redactArtworkUrl]), and the cache persists each entry's URL — and, with
@@ -67,6 +124,9 @@ class PlexImageCacheManager extends ce_cache.DefaultCacheManager {
     Map<String, String>? headers,
     bool withProgress = false,
   }) {
+    if (_trimGate != null) {
+      return _afterTrimStream(() => getFileStream(url, key: key, headers: headers, withProgress: withProgress));
+    }
     final redacted = redactArtworkUrl(url);
     if (redacted == url) return super.getFileStream(url, key: key, headers: headers, withProgress: withProgress);
     return super.getFileStream(
@@ -75,6 +135,11 @@ class PlexImageCacheManager extends ce_cache.DefaultCacheManager {
       headers: {...?headers, _credentialedUrlHeader: url},
       withProgress: withProgress,
     );
+  }
+
+  Stream<FileResponse> _afterTrimStream(Stream<FileResponse> Function() open) async* {
+    await _afterTrim();
+    yield* open();
   }
 
   @override
@@ -301,6 +366,9 @@ class _RequestLimiter {
   int _active = 0;
 
   _RequestLimiter(this.maxConcurrent);
+
+  /// No request running or waiting.
+  bool get isIdle => _active == 0 && _queue.isEmpty;
 
   Future<_RequestPermit> acquire() {
     if (_active < maxConcurrent) {

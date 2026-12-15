@@ -13,6 +13,15 @@ Only the build number in the heading makes a section visible; a draft
 without one stays hidden in the app.
 -->
 
+## 1.47.1 (Build 980)
+
+### Leistung
+- Plebz bleibt flott, auch wenn es tagelang ohne Neustart läuft. Bisher wuchs der Speicherbedarf mit der Zeit, Seitenwechsel und der Weg zurück zum Startbildschirm der Box wurden langsam.
+- Der Bilderspeicher räumt sich jetzt auch zwischendurch auf, nicht nur beim Start.
+
+### Bedienung
+- Klickst du dich von Detailseite zu Detailseite, merkt sich Plebz die letzten fünf. „Zurück“ führt durch diese fünf und dann direkt dorthin, wo du angefangen hast.
+
 ## 1.47.0 (Build 978)
 
 ### Mediathek

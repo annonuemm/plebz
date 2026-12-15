@@ -40,6 +40,7 @@ import 'seerr_account_provider.dart';
 import 'trackers_provider.dart';
 import '../utils/platform_detector.dart';
 import '../utils/app_logger.dart';
+import '../utils/lru_map.dart';
 import '../services/friends/friends_activity.dart';
 
 typedef PlexDiscoverSessionSupplier = Future<PlexDiscoverSession?> Function();
@@ -172,13 +173,15 @@ class CatalogSourcesProvider extends ChangeNotifier with DisposableChangeNotifie
   // logo and the external ids all live in the detail body. The spotlight has
   // room for every one of them. Same shape as the watchlist candidates above:
   // coalesced loads, plus a results map that surfaces can read synchronously.
-  final KeyedFutureCache<String, CatalogItem?> _detailItemLoads = KeyedFutureCache();
-  final Map<String, CatalogItem?> _detailItemResults = {};
+  // Plebz: the loads are only coalesced (the results map is the memory), and
+  // the results are bounded — every title focused in Explore adds one.
+  final KeyedFutureCoalescer<String, CatalogItem?> _detailItemLoads = KeyedFutureCoalescer();
+  final LruMap<String, CatalogItem?> _detailItemResults = LruMap(400);
 
   /// The first few of the cast from the same detail bodies, kept apart from
   /// [CatalogItem.cast]: that field says "the whole cast is known" to a detail
   /// screen, which would then show three and skip its own call.
-  final Map<String, List<CatalogCastMember>> _detailCastResults = {};
+  final LruMap<String, List<CatalogCastMember>> _detailCastResults = LruMap(400);
 
   /// The leading cast [loadDetailItem] brought back for [item], or empty.
   List<CatalogCastMember> detailCastFor(CatalogItem item) => _detailCastResults[item.identityKey] ?? const [];
@@ -212,12 +215,17 @@ class CatalogSourcesProvider extends ChangeNotifier with DisposableChangeNotifie
       // provider either carries them in the body fetched here or fetches its
       // people regardless, so asking for them costs nothing — the glass
       // panel names them at its foot.
-      final detail = await source.fetchDetail(item, castLimit: 3, relatedLimit: 0);
-      final enriched = item.enrichedWith(detail.item);
-      _detailItemResults[key] = enriched;
-      if (detail.cast.isNotEmpty) _detailCastResults[key] = detail.cast.take(3).toList();
-      return enriched;
-    }, onError: (error) => appLogger.d('Catalog detail failed for ${item.title}', error: error));
+      try {
+        final detail = await source.fetchDetail(item, castLimit: 3, relatedLimit: 0);
+        final enriched = item.enrichedWith(detail.item);
+        _detailItemResults[key] = enriched;
+        if (detail.cast.isNotEmpty) _detailCastResults[key] = detail.cast.take(3).toList();
+        return enriched;
+      } catch (error) {
+        appLogger.d('Catalog detail failed for ${item.title}', error: error);
+        rethrow;
+      }
+    });
   }
 
   // Community scores for the detail screens (see [communityRatingsForLibraryItem]).

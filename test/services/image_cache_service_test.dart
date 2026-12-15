@@ -230,4 +230,51 @@ void main() {
       expect(persisted.join(), isNot(contains(token)));
     });
   });
+
+  group('trimStore (Plebz)', () {
+    Future<List<File>> artworkFiles(Directory dir) async => [
+      await for (final entity in dir.list(recursive: true))
+        if (entity is File &&
+            entity.path.contains('${Platform.pathSeparator}cached_network_image_ce${Platform.pathSeparator}') &&
+            !entity.path.contains('hive'))
+          entity,
+    ];
+
+    test('reopening the store trims it to its size while the app runs', () async {
+      final dir = await Directory.systemTemp.createTemp('artwork_trim_test');
+      addTearDown(() => dir.delete(recursive: true));
+      final manager = PlexImageCacheManager.forTesting(
+        httpClientFactory: () => MockClient((request) async => http.Response.bytes([1, 2, 3], 200)),
+        cacheDirectoryProvider: () async => dir,
+        maxNrOfCacheObjects: 3,
+      );
+
+      for (var i = 0; i < 6; i++) {
+        await manager.getFileStream('https://cdn.example/poster$i.jpg').firstWhere((r) => r is FileInfo);
+      }
+      expect(await artworkFiles(dir), hasLength(6), reason: 'no trim while the store stays open');
+
+      expect(await manager.trimStore(settle: Duration.zero), isTrue);
+      // dispose waits for the sweep the reopening started.
+      await manager.dispose();
+      expect(await artworkFiles(dir), hasLength(3));
+
+      // Still usable afterwards: the newest entry is served from the cache.
+      final cached = await manager.getFileFromCache('https://cdn.example/poster5.jpg');
+      expect(cached, isNotNull);
+      await manager.dispose();
+    });
+
+    test('does nothing while artwork is loading', () async {
+      final dir = await Directory.systemTemp.createTemp('artwork_trim_busy_test');
+      addTearDown(() => dir.delete(recursive: true));
+      final manager = PlexImageCacheManager.forTesting(
+        httpClientFactory: () => MockClient((request) async => http.Response.bytes([1], 200)),
+        cacheDirectoryProvider: () async => dir,
+        isIdle: () => false,
+      );
+      expect(await manager.trimStore(settle: Duration.zero), isFalse);
+      await manager.dispose();
+    });
+  });
 }

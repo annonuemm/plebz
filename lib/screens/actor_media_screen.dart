@@ -33,6 +33,7 @@ import '../widgets/desktop_app_bar.dart';
 import '../widgets/loading_indicator_box.dart';
 import '../widgets/optimized_media_image.dart';
 import '../i18n/app_locale_utils.dart';
+import '../navigation/detail_page_budget.dart';
 import 'base_media_list_detail_screen.dart';
 import 'catalog_item_detail_screen.dart';
 import 'focusable_detail_screen_mixin.dart';
@@ -468,8 +469,11 @@ class _ActorMediaScreenState extends BaseMediaListDetailScreen<ActorMediaScreen>
     );
   }
 
+  // Plebz: counts against the detail page budget (see [DetailPageBudget]).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DetailPageBudgetScope(child: _buildActorPage(context));
+
+  Widget _buildActorPage(BuildContext context) {
     return buildDetailScaffold(
       slivers: [
         CustomAppBar(

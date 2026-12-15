@@ -15,6 +15,7 @@ import '../services/image_cache_service.dart';
 import '../services/iptv/public_logo_index.dart';
 import '../services/settings_service.dart';
 import '../utils/app_logger.dart';
+import '../utils/lru_map.dart';
 import '../utils/media_image_helper.dart';
 import 'optimized_media_image.dart';
 
@@ -67,9 +68,10 @@ class LiveTvChannelLogo extends StatelessWidget {
   static final Map<String, DateTime> _deadUntil = {};
 
   /// SVG logos already read, and the reads in flight — a logo shows in many
-  /// rows and on many screens, and is read once.
-  static final Map<String, Uint8List> _svgBytes = {};
-  static final Map<String, Future<Uint8List?>> _svgReads = {};
+  /// rows and on many screens, and is read once. Bounded: a big playlist would
+  /// otherwise keep every logo it ever showed for as long as the app runs.
+  static final LruMap<String, Uint8List> _svgBytes = LruMap(200);
+  static final LruMap<String, Future<Uint8List?>> _svgReads = LruMap(200);
 
   @visibleForTesting
   static void debugForgetDeadLogos() {

@@ -125,6 +125,7 @@ import 'catalog_person_screen.dart';
 import 'media_detail/trailer_extras.dart';
 import 'media_detail/tv_detail_header_layout.dart';
 import '../services/watch_progress/tracker_progress_controller.dart';
+import '../navigation/detail_page_budget.dart';
 
 part 'media_detail/action_buttons.dart';
 part 'media_detail/playback_tracks_status.dart';
@@ -3519,8 +3520,11 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     }
   }
 
+  // Plebz: counts against the detail page budget (see [DetailPageBudget]).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DetailPageBudgetScope(child: _buildDetailPage(context));
+
+  Widget _buildDetailPage(BuildContext context) {
     if (_isDeleted) {
       return Scaffold(
         body: SafeArea(

@@ -11,6 +11,7 @@ import '../../media/media_kind.dart';
 import '../../media/media_server_client.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/external_ids.dart';
+import '../../utils/lru_map.dart';
 import '../trackers/simkl/simkl_client.dart';
 import 'external_id_index_client.dart';
 import 'progress_routing.dart';
@@ -93,7 +94,9 @@ class TrackerProgressController extends ChangeNotifier {
 
   /// The servers whose index this profile has looked for on disk already.
   final Set<String> _indexesRead = {};
-  final Map<String, ({DateTime at, Future<List<MediaItem>> episodes})> _episodeLists = {};
+
+  /// A whole series' episodes each; bounded, since every series opened adds one.
+  final LruMap<String, ({DateTime at, Future<List<MediaItem>> episodes})> _episodeLists = LruMap(24);
   final Map<String, ({int stamp, Future<List<MediaItem>> titles})> _recentTitles = {};
   final Map<String, LocalWatchPatch> _patches = {};
   Future<void>? _refreshing;

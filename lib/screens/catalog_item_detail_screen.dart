@@ -80,6 +80,7 @@ import '../widgets/settings_builder.dart';
 import '../widgets/settings_section.dart';
 import '../widgets/stat_chip.dart';
 import '../utils/layout_constants.dart';
+import '../navigation/detail_page_budget.dart';
 
 /// Detail screen for a catalog item (Explore tab). Renders from provider
 /// data — no media server required — and resolves library availability in
@@ -1905,8 +1906,11 @@ class _CatalogItemDetailScreenState extends State<CatalogItemDetailScreen> {
     );
   }
 
+  // Plebz: counts against the detail page budget (see [DetailPageBudget]).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DetailPageBudgetScope(child: _buildDetailPage(context));
+
+  Widget _buildDetailPage(BuildContext context) {
     final item = _item;
     final theme = Theme.of(context);
     final onWatchlist = _isOnWatchlist;

@@ -5,6 +5,7 @@ import '../../media/media_item_merge.dart';
 import '../../media/media_kind.dart';
 import '../../models/catalog/catalog_item.dart';
 import '../../providers/multi_server_provider.dart';
+import '../../utils/lru_map.dart';
 import '../../utils/title_match_candidates.dart';
 import '../data_aggregation_service.dart';
 
@@ -26,7 +27,9 @@ class CatalogLibraryMatcher {
 
   final MultiServerProvider _multiServer;
   final DateTime Function() _now;
-  final Map<String, _Entry> _cache = {};
+  // Plebz: bounded — one entry per catalog title looked up, for a process that
+  // lives for days.
+  final LruMap<String, _Entry> _cache = LruMap(300);
   Set<String> _serverIds = {};
   int _scopeGeneration = 0;
 

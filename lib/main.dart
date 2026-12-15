@@ -55,6 +55,7 @@ import 'utils/pointer_scroll_axis.dart';
 import 'services/apple_tv_remote_touch_service.dart';
 import 'services/discord_rpc_service.dart';
 import 'package:path_provider/path_provider.dart';
+import 'services/artwork_cache_upkeep.dart';
 import 'services/image_cache_service.dart';
 import 'services/app_icon/app_icon_service.dart';
 import 'services/gamepad_service.dart';
@@ -1251,6 +1252,8 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
     // its timer only after the first app frame has completed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _startRssWatchdog();
+      // Plebz: the artwork cache trims itself again off screen (see there).
+      if (mounted) ArtworkCacheUpkeep.start();
     });
 
     _serverManager = MultiServerManager();
@@ -1405,7 +1408,10 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       period = const Duration(seconds: 30);
     } else if (Platform.isAndroid) {
       final totalMem = DevicePerformance.totalMemBytes;
-      threshold = totalMem != null ? (totalMem * 0.45).round().clamp(512 << 20, 1536 << 20) : 1 << 30;
+      // Plebz: a quarter of RAM, not 0.45 — on a 3.4 GB box crowded with
+      // resident apps the old bar (~1.5 GB) was never reached, while the box
+      // was already swapping at ~850 MB.
+      threshold = totalMem != null ? (totalMem * 0.25).round().clamp(512 << 20, 1536 << 20) : 1 << 30;
       // Decode bursts can spike RSS in seconds on low-end boxes; the read
       // itself is an in-process syscall, cheap enough for a short period.
       period = DevicePerformance.isLowEndHardware ? const Duration(seconds: 15) : const Duration(seconds: 30);

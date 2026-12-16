@@ -13,6 +13,11 @@ Only the build number in the heading makes a section visible; a draft
 without one stays hidden in the app.
 -->
 
+## 1.47.2 (Build 982)
+
+### Wiedergabe
+- Hängt die Verbindung zum Server mitten im Film, baut Plebz sie jetzt viel früher neu auf. Bisher konnte das Bild dabei kurz stehen bleiben.
+
 ## 1.47.1 (Build 980)
 
 ### Leistung

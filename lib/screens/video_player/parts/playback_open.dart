@@ -827,17 +827,15 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
     // transcoder seek/restart — buffers forever (#1859). An explicit
     // network-timeout bounds each stalled read and the demuxer-level
     // reconnect options re-request the same segment instead of skipping its
-    // content. 20s sits above the segment-serve latency of a struggling
-    // transcode (reads that deliver any bytes reset the clock) and a false
-    // trip is a Range-resumed reconnect, not an error.
-    if (isNetworkVod && isTranscoding) {
-      await player.setProperty('network-timeout', '20');
-      await player.setProperty('demuxer-lavf-o', 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1');
-    } else {
-      // mpv's documented default network-timeout.
-      await player.setProperty('network-timeout', '60');
-      await player.setProperty('demuxer-lavf-o', '');
-    }
+    // content. Direct play gets a shorter bound of its own: a connection that
+    // hangs without closing is only noticed after it, and mpv's 60s default
+    // outlasted the forward cache (see [mpvNetworkTimeoutSeconds]).
+    final networkTimeout = mpvNetworkTimeoutSeconds(isNetworkVod: isNetworkVod, isTranscoding: isTranscoding);
+    await player.setProperty('network-timeout', '$networkTimeout');
+    await player.setProperty(
+      'demuxer-lavf-o',
+      isNetworkVod && isTranscoding ? 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1' : '',
+    );
 
     int? ringBytes;
     if (isNetworkVod && !isTranscoding) {

@@ -60,6 +60,7 @@ import 'services/image_cache_service.dart';
 import 'services/app_icon/app_icon_service.dart';
 import 'services/gamepad_service.dart';
 import 'services/trackers/tracker_coordinator.dart';
+import 'services/plebz_handover.dart';
 import 'services/playback_coordinator.dart';
 import 'services/deep_links/deep_link_service.dart';
 import 'providers/account_preferences_controller.dart';
@@ -198,7 +199,11 @@ void _bootstrapApp() {
         databaseRecoveryOutcome: dependencies.databaseRecoveryOutcome,
       ),
       discard: (dependencies) => dependencies.appDatabase.close(),
-      onCommitted: (dependencies) => _startNonessentialInitialization(dependencies.settings),
+      onCommitted: (dependencies) {
+        _startNonessentialInitialization(dependencies.settings);
+        // Plebz: the setup's copy for a later version, once the start is through.
+        PlebzHandover.start(dependencies.appDatabase);
+      },
       lightTheme: monoTheme(MonoPalette.light),
       darkTheme: monoTheme(MonoPalette.dark),
       resolveTheme: _resolveStartupTheme,

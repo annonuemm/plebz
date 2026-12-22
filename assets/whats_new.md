@@ -13,6 +13,13 @@ Only the build number in the heading makes a section visible; a draft
 without one stays hidden in the app.
 -->
 
+## 1.48.0 (Build 984)
+
+### Vorbereitung auf das neue Plebz
+- Plebz sichert deine Einrichtung ab jetzt bei jedem Start automatisch: Server, Profile, Einstellungen und IPTV-Quellen. Die Sicherung bleibt auf deinem Gerät, Zugangsdaten sind darin verschlüsselt.
+- Bald kommt ein komplett neues Plebz, als ganz normales Update. Es übernimmt deine Einrichtung aus dieser Sicherung.
+- **Bitte deinstalliere Plebz bis dahin nicht.** Sonst ist die Sicherung weg.
+
 ## 1.47.2 (Build 982)
 
 ### Wiedergabe

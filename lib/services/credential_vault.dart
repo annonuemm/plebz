@@ -45,6 +45,18 @@ class CredentialVault {
     invalidateCache();
   }
 
+  /// Whether the vault can be opened now. False while the Keystore refuses to
+  /// answer: a [reveal] then returns null for credentials that are not lost.
+  static Future<bool> isReachable() async {
+    try {
+      await _getSecretKey();
+      return true;
+    } catch (error) {
+      appLogger.w('CredentialVault: not reachable for now (${error.runtimeType})');
+      return false;
+    }
+  }
+
   static bool isProtected(String? value) => value != null && value.startsWith(_prefix);
 
   static Future<String> protect(String value) async {

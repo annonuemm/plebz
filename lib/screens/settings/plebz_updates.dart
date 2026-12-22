@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../i18n/strings.g.dart';
 import '../../services/connectivity_probe.dart';
+import '../../services/plebz_handover.dart';
 import '../../services/plebz_update_service.dart';
 import '../../services/plebz_whats_new.dart';
 import '../../services/settings_service.dart';
@@ -51,10 +52,7 @@ Future<void> maybeShowPlebzUpdatedNotice(
   await showFullTextDialog(
     context,
     title: t.plebz.updatedTitle,
-    span: plebzWhatsNewSpan(
-      notes,
-      lead: t.plebz.updatedBody(version: current.version),
-    ),
+    span: plebzWhatsNewSpan(notes, lead: t.plebz.updatedBody(version: current.version)),
   );
 }
 
@@ -195,6 +193,9 @@ Future<void> checkForPlebzUpdate(
 
     final file = await _downloadWithProgress(context, updates, asset);
     if (file == null || !context.mounted) return;
+    // What changed since the start goes along; the installer ends this app.
+    await PlebzHandover.refresh().timeout(const Duration(seconds: 10), onTimeout: () {});
+    if (!context.mounted) return;
     if (!await updates.install(file) && context.mounted) showErrorSnackBar(context, t.plebz.updateFailed);
   } catch (error, stackTrace) {
     appLogger.w('Plebz update check failed', error: error, stackTrace: stackTrace);

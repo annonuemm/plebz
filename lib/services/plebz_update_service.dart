@@ -62,6 +62,13 @@ class PlebzRelease {
   /// which is what decides whether it is newer — never the version name.
   final int? build;
   final List<PlebzReleaseAsset> assets;
+
+  /// Whether this is the rewritten Plebz, version 2 and up, which takes the
+  /// setup over from [PlebzHandover]'s copy. Told by the tag alone.
+  bool get isNewPlebz {
+    final major = RegExp(r'^v?(\d+)\.').firstMatch(tag)?.group(1);
+    return major != null && int.parse(major) >= 2;
+  }
 }
 
 /// Plebz's own updates: the latest GitHub Release of [plebzReleaseRepository],
@@ -117,7 +124,36 @@ class PlebzUpdateService {
   /// The newest published releases, newest first — drafts and pre-releases
   /// left out, as `releases/latest` leaves them out. For finding an important
   /// release that a newer, ordinary one followed. Throws as [latestRelease].
-  Future<List<PlebzRelease>> recentReleases({int count = 20}) async {
+  Future<List<PlebzRelease>> recentReleases({int count = 20}) async => [
+    for (final raw in await _published(count))
+      if (raw['prerelease'] != true) ?parseRelease(raw),
+  ];
+
+  /// The newest release of the rewritten Plebz, or null while there is none.
+  ///
+  /// It is published as a pre-release, which every Plebz up to 1.48.0 leaves
+  /// out: those would install it without a copy of the setup to go by. This is
+  /// the one place that looks for it, and the offer waits for the copy
+  /// (`PlebzHandover.ready`). Important once any release of it is. Throws as
+  /// [latestRelease].
+  Future<PlebzRelease?> newPlebz({int count = 20}) async {
+    final releases = [
+      for (final raw in await _published(count)) ?parseRelease(raw),
+    ].where((release) => release.isNewPlebz && release.build != null).toList();
+    if (releases.isEmpty) return null;
+    final newest = releases.reduce((a, b) => b.build! > a.build! ? b : a);
+    return PlebzRelease(
+      tag: newest.tag,
+      title: newest.title,
+      notes: newest.notes,
+      build: newest.build,
+      assets: newest.assets,
+      important: releases.any((release) => release.important),
+    );
+  }
+
+  /// The [count] newest releases as GitHub lists them, drafts left out.
+  Future<List<Map<String, dynamic>>> _published(int count) async {
     if (repository.isEmpty) return const [];
     final response = await _client
         .get(
@@ -131,7 +167,7 @@ class PlebzUpdateService {
     if (decoded is! List) return const [];
     return [
       for (final raw in decoded)
-        if (raw is Map<String, dynamic> && raw['draft'] != true && raw['prerelease'] != true) ?parseRelease(raw),
+        if (raw is Map<String, dynamic> && raw['draft'] != true) raw,
     ];
   }
 

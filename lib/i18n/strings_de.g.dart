@@ -3062,6 +3062,8 @@ class _Translations$plebz$de extends Translations$plebz$en {
 	@override String get updateOfferWeekly => 'Einmal pro Woche';
 	@override String get updateOfferBiweekly => 'Alle 2 Wochen';
 	@override String get updateOfferMonthly => 'Einmal im Monat';
+	@override String moveBody({required Object release}) => 'Das komplett neue ${release} ist da. Deine Einrichtung ist gesichert und kommt mit.';
+	@override String get moveNotReady => 'Das neue Plebz ist da, aber deine Einrichtung ließ sich nicht sichern. Starte Plebz neu und versuche es noch einmal.';
 	@override String get updateImportant => 'Wichtiges Update – es wird unabhängig von deiner Einstellung angeboten.';
 	@override String posterRuntimeMinutes({required Object n}) => '${n} Min';
 	@override String posterSeasonCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('de'))(n,
@@ -7214,6 +7216,8 @@ extension on TranslationsDe {
 			'plebz.updateOfferWeekly' => 'Einmal pro Woche',
 			'plebz.updateOfferBiweekly' => 'Alle 2 Wochen',
 			'plebz.updateOfferMonthly' => 'Einmal im Monat',
+			'plebz.moveBody' => ({required Object release}) => 'Das komplett neue ${release} ist da. Deine Einrichtung ist gesichert und kommt mit.',
+			'plebz.moveNotReady' => 'Das neue Plebz ist da, aber deine Einrichtung ließ sich nicht sichern. Starte Plebz neu und versuche es noch einmal.',
 			'plebz.updateImportant' => 'Wichtiges Update – es wird unabhängig von deiner Einstellung angeboten.',
 			'plebz.posterRuntimeMinutes' => ({required Object n}) => '${n} Min',
 			'plebz.posterSeasonCount' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('de'))(n, one: '${n} Staffel', other: '${n} Staffeln', ), 

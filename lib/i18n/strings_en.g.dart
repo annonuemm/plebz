@@ -7888,6 +7888,12 @@ class Translations$plebz$en {
 	/// en: 'Once a month'
 	String get updateOfferMonthly => 'Once a month';
 
+	/// en: 'The all-new ${release} is here. Your setup is saved and comes along.'
+	String moveBody({required Object release}) => 'The all-new ${release} is here. Your setup is saved and comes along.';
+
+	/// en: 'The new Plebz is here, but your setup could not be saved. Restart Plebz and try again.'
+	String get moveNotReady => 'The new Plebz is here, but your setup could not be saved. Restart Plebz and try again.';
+
 	/// en: 'Important update – offered whatever your setting is.'
 	String get updateImportant => 'Important update – offered whatever your setting is.';
 
@@ -13515,6 +13521,8 @@ extension on Translations {
 			'plebz.updateOfferWeekly' => 'Once a week',
 			'plebz.updateOfferBiweekly' => 'Every 2 weeks',
 			'plebz.updateOfferMonthly' => 'Once a month',
+			'plebz.moveBody' => ({required Object release}) => 'The all-new ${release} is here. Your setup is saved and comes along.',
+			'plebz.moveNotReady' => 'The new Plebz is here, but your setup could not be saved. Restart Plebz and try again.',
 			'plebz.updateImportant' => 'Important update – offered whatever your setting is.',
 			'plebz.posterRuntimeMinutes' => ({required Object n}) => '${n} min',
 			'plebz.posterSeasonCount' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} season', other: '${n} seasons', ), 
@@ -13634,10 +13642,10 @@ extension on Translations {
 			'remoteKeys.doLetterA' => 'Next audio track',
 			'remoteKeys.functions.none' => 'Nothing',
 			'remoteKeys.functions.subtitles' => 'Subtitles on and off',
-			'remoteKeys.functions.audioTrack' => 'Next audio track',
-			'remoteKeys.functions.skipMarker' => 'Skip the intro or credits',
 			_ => null,
 		} ?? switch (path) {
+			'remoteKeys.functions.audioTrack' => 'Next audio track',
+			'remoteKeys.functions.skipMarker' => 'Skip the intro or credits',
 			'remoteKeys.functions.controls' => 'Show and hide the controls',
 			'remoteKeys.functions.description' => 'About this title',
 			'remoteKeys.functions.playerSettings' => 'Player settings',

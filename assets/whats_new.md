@@ -13,6 +13,13 @@ Only the build number in the heading makes a section visible; a draft
 without one stays hidden in the app.
 -->
 
+## 1.49.0 (Build 986)
+
+### Bereit für das neue Plebz
+- Diese Version bringt dich auf das komplett neue Plebz 2.0. Sobald es erscheint, bekommst du es als ganz normales Update angeboten.
+- Vorher prüft Plebz, ob deine Einrichtung vollständig gesichert ist. Erst dann wird das neue Plebz angeboten, damit nichts verloren geht.
+- **Bitte lade das neue Plebz nicht von Hand herunter,** sondern warte auf das Angebot in der App.
+
 ## 1.48.0 (Build 984)
 
 ### Vorbereitung auf das neue Plebz

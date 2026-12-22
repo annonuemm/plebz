@@ -3214,6 +3214,8 @@
     "updateOfferWeekly": "Once a week",
     "updateOfferBiweekly": "Every 2 weeks",
     "updateOfferMonthly": "Once a month",
+    "moveBody": "The all-new ${release} is here. Your setup is saved and comes along.",
+    "moveNotReady": "The new Plebz is here, but your setup could not be saved. Restart Plebz and try again.",
     "updateImportant": "Important update – offered whatever your setting is.",
     "posterRuntimeMinutes": "${n} min",
     "posterSeasonCount": {

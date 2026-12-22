@@ -57,6 +57,11 @@ class CredentialVault {
     }
   }
 
+  /// Whether the key is stored wrapped by the Keystore, which it only is once
+  /// the Keystore has proved itself on this device.
+  static bool isKeyWrapped(SharedPreferencesWithCache prefs) =>
+      readTolerantString(prefs, _keyPref)?.startsWith(_wrappedPrefix) ?? false;
+
   static bool isProtected(String? value) => value != null && value.startsWith(_prefix);
 
   static Future<String> protect(String value) async {

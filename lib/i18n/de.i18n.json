@@ -3214,6 +3214,8 @@
     "updateOfferWeekly": "Einmal pro Woche",
     "updateOfferBiweekly": "Alle 2 Wochen",
     "updateOfferMonthly": "Einmal im Monat",
+    "moveBody": "Das komplett neue ${release} ist da. Deine Einrichtung ist gesichert und kommt mit.",
+    "moveNotReady": "Das neue Plebz ist da, aber deine Einrichtung ließ sich nicht sichern. Starte Plebz neu und versuche es noch einmal.",
     "updateImportant": "Wichtiges Update – es wird unabhängig von deiner Einstellung angeboten.",
     "posterRuntimeMinutes": "${n} Min",
     "posterSeasonCount": {

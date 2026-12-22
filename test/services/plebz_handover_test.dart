@@ -246,4 +246,59 @@ void main() {
     expect(stored()['data'], isA<Map<String, dynamic>>());
     expect(directory.listSync(), hasLength(1));
   });
+
+  group('whether the next Plebz could read it', () {
+    Future<bool> readable() async =>
+        PlebzHandover.isReadable(prefs: await BaseSharedPreferencesService.sharedCache(), directory: directory);
+
+    test('a whole copy opens; none, a damaged or a foreign one does not', () async {
+      await fill();
+      expect(await readable(), isFalse, reason: 'nothing written yet');
+      await write();
+      expect(await readable(), isTrue);
+
+      final whole = file().readAsStringSync();
+      file().writeAsStringSync(whole.substring(0, whole.length ~/ 2));
+      expect(await readable(), isFalse);
+      file().writeAsStringSync(jsonEncode({...jsonDecode(whole) as Map<String, dynamic>, 'version': 2}));
+      expect(await readable(), isFalse);
+    });
+
+    test('credentials that do not open are no copy', () async {
+      await fill();
+      await write();
+      final envelope = stored();
+      (envelope['sealed'] as Map)['mac'] = base64Encode(List<int>.filled(16, 0));
+      file().writeAsStringSync(jsonEncode(envelope));
+      expect(await readable(), isFalse);
+    });
+
+    test('a Keystore that refuses for now waits for the next try', () async {
+      await fill();
+      await write();
+      keystore.failWith = 'UNAVAILABLE';
+      expect(await readable(), isFalse);
+      keystore.failWith = null;
+      expect(await readable(), isTrue);
+    });
+
+    test('without the sealed half: fine without a Keystore, not where one works', () async {
+      await fill();
+      await write();
+      file().writeAsStringSync(jsonEncode({...stored(), 'sealed': null}));
+      expect(await readable(), isFalse, reason: 'the vault key is wrapped, so the Keystore works here');
+    });
+
+    test('a device without a Keystore may move on', () async {
+      VaultKeyWrap.debugSupported = false;
+      await fill();
+      await write();
+      expect(stored()['sealed'], isNull);
+      expect(await readable(), isTrue);
+    });
+
+    test('before the start handed over the database there is no copy', () async {
+      expect(await PlebzHandover.ready(), isFalse);
+    });
+  });
 }

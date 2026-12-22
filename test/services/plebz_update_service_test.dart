@@ -315,6 +315,7 @@ void main() {
       bool userInitiated = true,
       Map<String, dynamic>? latest,
       List<Map<String, dynamic>> releases = const [],
+      Future<bool> Function()? moveReady,
     }) async {
       final updates = PlebzUpdateService(
         client: MockClient((request) async {
@@ -342,6 +343,7 @@ void main() {
                     service: updates,
                     currentBuild: () async => installedBuild,
                     supportedAbis: () async => ['arm64-v8a'],
+                    moveReady: moveReady,
                   ),
                   child: const Text('check'),
                 ),
@@ -414,6 +416,92 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calls, ['canInstall', 'openInstallPermission']);
+    });
+
+    group('the new Plebz, version 2 (Plebz)', () {
+      late Directory temp;
+      final newPlebz = _releaseJson(tag: 'v2.0.0+991', prerelease: true)..['name'] = 'Plebz 2.0.0';
+
+      setUp(() => temp = Directory.systemTemp.createTempSync('plebz_update_ui_'));
+      tearDown(() => temp.deleteSync(recursive: true));
+
+      Future<void> install(WidgetTester tester) async {
+        await tester.tap(find.text(t.plebz.updateNow));
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      testWidgets('is offered and installed once the setup is copied', (tester) async {
+        var asked = 0;
+        await run(
+          tester,
+          installedBuild: 985,
+          temp: temp,
+          releases: [newPlebz],
+          moveReady: () async {
+            asked++;
+            return true;
+          },
+        );
+        expect(find.textContaining(t.plebz.moveBody(release: 'Plebz 2.0.0')), findsOneWidget);
+
+        await install(tester);
+        expect(calls, ['canInstall', 'install']);
+        expect(asked, 2, reason: 'copied anew right before the installer takes over');
+      });
+
+      testWidgets('is not offered without the copy: silent at start, said when asked by hand', (tester) async {
+        for (final byHand in [false, true]) {
+          await run(
+            tester,
+            installedBuild: 985,
+            temp: temp,
+            releases: [newPlebz],
+            userInitiated: byHand,
+            moveReady: () async => false,
+          );
+          expect(find.text(t.plebz.updateAvailableTitle), findsNothing);
+          expect(find.text(t.plebz.moveNotReady), byHand ? findsOneWidget : findsNothing);
+          expect(SettingsService.instance.read(PlebzPrefs.plebzLastUpdateOfferAt), 0, reason: 'nothing was offered');
+        }
+        expect(calls, isEmpty);
+      });
+
+      testWidgets('is not installed when the copy fails at the last moment', (tester) async {
+        var asked = 0;
+        await run(tester, installedBuild: 985, temp: temp, releases: [newPlebz], moveReady: () async => ++asked == 1);
+        await install(tester);
+        expect(calls, ['canInstall']);
+        expect(find.text(t.plebz.moveNotReady), findsOneWidget);
+      });
+
+      testWidgets('waits for the copy also once it is the latest release', (tester) async {
+        final released = {...newPlebz, 'prerelease': false};
+        await run(
+          tester,
+          installedBuild: 985,
+          temp: temp,
+          latest: released,
+          releases: [released],
+          moveReady: () async => false,
+        );
+        expect(find.text(t.plebz.moveNotReady), findsOneWidget);
+      });
+
+      testWidgets('an update of this Plebz comes first', (tester) async {
+        await run(
+          tester,
+          installedBuild: 985,
+          temp: temp,
+          latest: _releaseJson(tag: 'v1.49.1+986')..['name'] = 'Plebz 1.49.1',
+          releases: [newPlebz],
+          moveReady: () async => fail('not asked'),
+        );
+        expect(find.textContaining('Plebz 1.49.1'), findsOneWidget);
+      });
     });
   });
 
@@ -614,6 +702,32 @@ void main() {
       expect((await updates.recentReleases()).map((r) => r.tag), ['v1.0.2+552-wichtig']);
       expect(await withStatus(404).recentReleases(), isEmpty);
       await expectLater(withStatus(403).recentReleases(), throwsA(isA<PlebzUpdateCheckException>()));
+    });
+
+    test('the new Plebz is found among the pre-releases, by its version alone (Plebz)', () async {
+      PlebzUpdateService listing(List<Map<String, dynamic>> releases) {
+        final updates = PlebzUpdateService(
+          client: MockClient((_) async => http.Response(jsonEncode(releases), 200)),
+          repository: 'plebz/plebz',
+        );
+        addTearDown(updates.dispose);
+        return updates;
+      }
+
+      final list = [
+        _releaseJson(tag: 'v2.0.3+995', draft: true),
+        _releaseJson(tag: 'v2.0.2+994', prerelease: true),
+        _releaseJson(tag: 'v2.0.1+993-wichtig', prerelease: true),
+        _releaseJson(tag: 'v1.50.0+996', prerelease: true),
+        _releaseJson(tag: 'v1.49.0+985'),
+      ];
+      final found = await listing(list).newPlebz();
+      expect(found?.tag, 'v2.0.2+994');
+      expect(found?.important, isTrue, reason: 'an important one it followed counts');
+      expect(await listing([list[3], list[4]]).newPlebz(), isNull);
+
+      // What every Plebz up to 1.48.0 goes by never names it.
+      expect((await listing(list).recentReleases()).map((r) => r.tag), ['v1.49.0+985']);
     });
   });
 

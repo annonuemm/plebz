@@ -91,12 +91,17 @@ Future<void> maybeCheckPlebzUpdateOnStartup(BuildContext context) async {
 
 /// Asks GitHub for a newer Plebz and offers it. [userInitiated] reports "up to
 /// date" and failures too; the start-up check stays silent about both.
+///
+/// The rewritten Plebz (version 2) is offered once this one is up to date, and
+/// only with a copy of the setup it can read ([moveReady]): without it the
+/// update would start empty.
 Future<void> checkForPlebzUpdate(
   BuildContext context, {
   required bool userInitiated,
   PlebzUpdateService? service,
   Future<int> Function()? currentBuild,
   Future<List<String>> Function()? supportedAbis,
+  Future<bool> Function()? moveReady,
 }) async {
   if (!plebzUpdatesAvailable) return;
   final updates = service ?? PlebzUpdateService();
@@ -109,9 +114,16 @@ Future<void> checkForPlebzUpdate(
       if (userInitiated && context.mounted) ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
     }
 
-    final PlebzRelease? release;
+    final int build;
+    PlebzRelease? release;
     try {
       release = await updates.latestRelease();
+      build = await (currentBuild ?? _installedBuild)();
+      appLogger.i('Plebz update check: installed build $build, latest release ${release?.tag ?? 'none'}');
+      if (release == null || release.isNewPlebz || !PlebzUpdateService.isNewer(release, build)) {
+        release = await updates.newPlebz();
+        if (release != null) appLogger.i('Plebz update check: the new Plebz is out, ${release.tag}');
+      }
       clearChecking();
     } catch (error, stackTrace) {
       clearChecking();
@@ -120,8 +132,6 @@ Future<void> checkForPlebzUpdate(
       if (userInitiated && context.mounted) showErrorSnackBar(context, t.plebz.checkFailed);
       return;
     }
-    final build = await (currentBuild ?? _installedBuild)();
-    appLogger.i('Plebz update check: installed build $build, latest release ${release?.tag ?? 'none'}');
     if (!context.mounted) return;
     if (release == null || !PlebzUpdateService.isNewer(release, build)) {
       if (userInitiated) showAppSnackBar(context, t.plebz.upToDate);
@@ -152,13 +162,21 @@ Future<void> checkForPlebzUpdate(
       }
       if (!context.mounted) return;
     }
+    final moves = release.isNewPlebz;
+    final ready = moveReady ?? PlebzHandover.ready;
+    if (moves && !await ready()) {
+      appLogger.w('Plebz update check: ${release.title} waits, the setup is not copied');
+      if (userInitiated && context.mounted) showErrorSnackBar(context, t.plebz.moveNotReady);
+      return;
+    }
+    if (!context.mounted) return;
     // On a phone the download may be paid for by the megabyte: how big it is,
     // and whether it would come over mobile data, is said before the yes.
     final cellular = (await ConnectivityProbe.check()).isCellularOnly;
     if (!context.mounted) return;
     final lead = [
       if (important) t.plebz.updateImportant,
-      t.plebz.updateAvailableBody(release: release.title),
+      moves ? t.plebz.moveBody(release: release.title) : t.plebz.updateAvailableBody(release: release.title),
       if (asset.size > 0) t.plebz.updateSize(size: ByteFormatter.formatBytes(asset.size, decimals: 0)),
       if (cellular) t.plebz.updateOnMobileData,
     ].join(' ');
@@ -194,7 +212,14 @@ Future<void> checkForPlebzUpdate(
     final file = await _downloadWithProgress(context, updates, asset);
     if (file == null || !context.mounted) return;
     // What changed since the start goes along; the installer ends this app.
-    await PlebzHandover.refresh().timeout(const Duration(seconds: 10), onTimeout: () {});
+    if (moves) {
+      if (!await ready()) {
+        if (context.mounted) showErrorSnackBar(context, t.plebz.moveNotReady);
+        return;
+      }
+    } else {
+      await PlebzHandover.refresh().timeout(const Duration(seconds: 10), onTimeout: () => false);
+    }
     if (!context.mounted) return;
     if (!await updates.install(file) && context.mounted) showErrorSnackBar(context, t.plebz.updateFailed);
   } catch (error, stackTrace) {

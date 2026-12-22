@@ -49,7 +49,7 @@ abstract final class PlebzHandover {
   static final AesGcm _cipher = AesGcm.with256bits();
 
   static AppDatabase? _database;
-  static Future<void> _last = Future.value();
+  static Future<bool> _last = Future.value(false);
 
   /// Hands over the database to copy from, and writes the first copy once the
   /// start is through. Android only: nowhere else does the app move on.
@@ -60,10 +60,11 @@ abstract final class PlebzHandover {
   }
 
   /// Writes the copy anew. Never throws, and does nothing before [start]: an
-  /// app that cannot write it runs, and updates, all the same.
-  static Future<void> refresh() {
+  /// app that cannot write it runs, and updates, all the same. True once the
+  /// copy on disk is the setup of this moment.
+  static Future<bool> refresh() {
     final database = _database;
-    if (database == null) return Future.value();
+    if (database == null) return Future.value(false);
     return _last = _last.then((_) async {
       try {
         final info = await PackageInfo.fromPlatform();
@@ -75,11 +76,61 @@ abstract final class PlebzHandover {
           build: PlebzUpdateService.buildFromVersionCode(int.tryParse(info.buildNumber) ?? 0),
         );
         appLogger.i('Handover: ${written ? 'written' : 'kept as it was, the Keystore is not answering'}');
+        return written;
       } catch (error) {
         // The type alone: a parser's message can quote what it was reading.
         appLogger.w('Handover: could not be written (${error.runtimeType})');
+        return false;
       }
     });
+  }
+
+  /// Whether the next Plebz would find the whole setup: the copy written anew
+  /// just now and read back from the disk, its credentials opened. What the
+  /// update to Plebz 2 waits for. Never throws.
+  static Future<bool> ready({Duration limit = const Duration(seconds: 20)}) async {
+    try {
+      return await () async {
+        if (!await refresh()) return false;
+        return isReadable(
+          prefs: await BaseSharedPreferencesService.sharedCache(),
+          directory: await getApplicationSupportDirectory(),
+        );
+      }().timeout(limit);
+    } catch (error) {
+      appLogger.w('Handover: could not be checked (${error.runtimeType})');
+      return false;
+    }
+  }
+
+  /// Whether the file in [directory] opens the way the next Plebz opens it.
+  ///
+  /// Without a sealed half it passes only where the vault's own key lies
+  /// unwrapped too: the device has no Keystore to speak of, and the next Plebz
+  /// reads the vault itself. With a wrapped one the Keystore works here, and
+  /// the half is missing for now only.
+  @visibleForTesting
+  static Future<bool> isReadable({required SharedPreferencesWithCache prefs, required Directory directory}) async {
+    try {
+      final path = p.join(directory.path, fileName);
+      final stored = await Isolate.run(() => jsonDecode(File(path).readAsStringSync()));
+      if (stored is! Map || stored['format'] != format || stored['version'] != version) return false;
+      final data = stored['data'];
+      if (data is! Map || data['prefs'] is! Map || data['connections'] is! List) return false;
+      final sealed = stored['sealed'];
+      if (sealed == null) return !CredentialVault.isKeyWrapped(prefs);
+      if (sealed is! Map) return false;
+      List<int> field(String name) => base64Decode(sealed[name] as String);
+      final clear = await _cipher.decrypt(
+        SecretBox(field('data'), nonce: field('nonce'), mac: Mac(field('mac'))),
+        secretKey: SecretKey(await VaultKeyWrap.unwrap(field('key'))),
+      );
+      final secret = jsonDecode(utf8.decode(clear));
+      return secret is Map && secret['connections'] is List;
+    } catch (error) {
+      appLogger.w('Handover: the copy does not open (${error.runtimeType})');
+      return false;
+    }
   }
 
   /// Writes the file into [directory]. False when the credentials are out of

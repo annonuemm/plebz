@@ -99,6 +99,8 @@ import com.edde746.plezy.ui.adaptive.WidthClass
 import com.edde746.plezy.ui.adaptive.plebzTvArrangement
 import com.edde746.plezy.ui.components.CyclingBackdrop
 import com.edde746.plezy.ui.components.EmptyState
+import com.edde746.plezy.presentation.home.PlebzLiveOnly
+import com.edde746.plezy.ui.components.ButtonStyle
 import com.edde746.plezy.ui.components.ErrorState
 import com.edde746.plezy.ui.components.HubRow
 import com.edde746.plezy.ui.components.LocalCardText
@@ -174,6 +176,7 @@ fun HomeScreen(app: AppSession, modifier: Modifier = Modifier) {
             retry = store::retry,
             messageShown = store::messageShown,
             openLibrary = store::openLibrary,
+            openLiveTv = store::openLiveTv,
         )
     }
     Box(
@@ -243,6 +246,11 @@ internal fun HomeContent(
     val currentShelves by rememberUpdatedState(shelves)
     val firstCard = shelves.firstOrNull()?.let(::firstKey)
     val loading = state.load == LoadState.LOADING
+    // Plebz: a message in place of the rows takes the whole room.
+    val full = state.load == LoadState.ERROR || state.load == LoadState.EMPTY
+    // Plebz: Live TV alone and nothing to show yet: the hint's button is where focus starts.
+    val liveHint = state.liveOnly?.takeIf { state.load == LoadState.EMPTY }
+    val below = hubs.firstOrNull()?.let(::firstKey) ?: LIVE_HINT.takeIf { liveHint != null }
     Box(
         modifier
             .fillMaxSize()
@@ -328,7 +336,8 @@ internal fun HomeContent(
                         modifier = Modifier.fillMaxSize().then(navigation.modifier).layoutProbe("home.list", reportsFocus = false),
                         // Plebz: under the spotlight the first heading stands at the list's top, and the last row can rise to it.
                         contentPadding = if (spotlight) {
-                            PaddingValues(bottom = room)
+                            // Plebz: no such room under a message, which would be left no height at all.
+                            PaddingValues(bottom = if (full) 0.dp else room)
                         } else {
                             PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = maxOf(dimens.sectionSpacing, if (dimens.focusGrows) TvSafeVertical else 0.dp))
                         },
@@ -342,7 +351,7 @@ internal fun HomeContent(
                             item(key = SHORTCUTS, contentType = SHORTCUTS) {
                                 // Down from the row: the first hub's first card, not the card under the chip.
                                 CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
-                                    shortcuts(memory, if (failed) FAILED_RETRY else hubs.firstOrNull()?.let(::firstKey), navigation.item(keys.indexOf(SHORTCUTS)))
+                                    shortcuts(memory, if (failed) FAILED_RETRY else below, navigation.item(keys.indexOf(SHORTCUTS)))
                                 }
                             }
                         }
@@ -351,7 +360,11 @@ internal fun HomeContent(
                                 ErrorState(state.error.orEmpty(), Modifier.fillParentMaxHeight(0.7f), onRetry = actions.retry)
                             }
                             LoadState.EMPTY -> item(key = STATE) {
-                                EmptyState(T.discover.addMediaToLibraries, Modifier.fillParentMaxHeight(0.7f), title = T.discover.noContentAvailable)
+                                if (liveHint != null) {
+                                    PlebzLiveOnlyHint(liveHint, actions.openLiveTv, Modifier.fillParentMaxHeight(0.7f), Modifier.rememberFocus(memory, LIVE_HINT))
+                                } else {
+                                    EmptyState(T.discover.addMediaToLibraries, Modifier.fillParentMaxHeight(0.7f), title = T.discover.noContentAvailable)
+                                }
                             }
                             else -> {
                                 state.failedServers?.let { text ->
@@ -375,8 +388,8 @@ internal fun HomeContent(
             PlebzSpotlightFrame(
                 spotlightCard,
                 spotlightRows,
-                full = state.load == LoadState.ERROR || state.load == LoadState.EMPTY,
-                header = { headerModifier -> shortcuts(memory, if (failed) FAILED_RETRY else hubs.firstOrNull()?.let(::firstKey), headerModifier) },
+                full = full,
+                header = { headerModifier -> shortcuts(memory, if (failed) FAILED_RETRY else below, headerModifier) },
                 list = rows,
             )
         } else {
@@ -388,7 +401,8 @@ internal fun HomeContent(
     }
     // In touch mode (a phone, or after a tap or a click) the cards take no focus, as Android focuses nothing while the
     // user touches the screen; the key that ends the touch brings focus to the first card.
-    RestoreFocus(memory, ready = firstCard != null, fallback = firstCard, remembered = { !appearance.tv || keyed })
+    val start = firstCard ?: LIVE_HINT.takeIf { liveHint != null }
+    RestoreFocus(memory, ready = start != null, fallback = start, remembered = { !appearance.tv || keyed })
 }
 
 /**
@@ -417,6 +431,19 @@ private fun FailedServersNotice(text: String, retrying: Boolean, onRetry: () -> 
     }
 }
 
+/** Plebz: Home of a profile with Live TV alone, nothing to show yet: how it fills, and the way to Live TV. */
+@Composable
+private fun PlebzLiveOnlyHint(liveOnly: PlebzLiveOnly, openLiveTv: () -> Unit, modifier: Modifier, buttonModifier: Modifier) {
+    EmptyState(
+        if (liveOnly.favouritesShow) T.plebzHome.liveOnlyFavourites else T.plebzHome.liveOnlyChannels,
+        modifier,
+        title = T.plebzHome.liveOnlyTitle,
+        icon = PlezyIcons.LiveTv,
+    ) {
+        PlezyButton(T.plebzHome.liveOnlyOpen, openLiveTv, buttonModifier.layoutProbe("home.openLiveTv"), style = ButtonStyle.PRIMARY, icon = PlezyIcons.LiveTv)
+    }
+}
+
 /** What Home's cards, rows and shortcuts do. */
 internal class HomeActions(
     val open: (HubUi, MediaCardUi) -> Unit,
@@ -426,6 +453,8 @@ internal class HomeActions(
     val retry: () -> Unit,
     val messageShown: () -> Unit,
     val openLibrary: (globalKey: String) -> Unit,
+    // Plebz: the hint of a Home with Live TV alone.
+    val openLiveTv: () -> Unit = {},
 )
 
 private fun cardKey(hub: HubUi, card: MediaCardUi) = "${hub.id}/${card.id}"
@@ -717,6 +746,7 @@ private const val FAILED = "failedServers"
 
 /** The notice's Retry in Home's focus memory. */
 private const val FAILED_RETRY = "failedServers.retry"
+private const val LIVE_HINT = "liveHint"
 
 /** How long focus rests on a card before its backdrop comes. */
 internal const val BACKDROP_SETTLE_MS = 350L

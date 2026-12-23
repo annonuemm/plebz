@@ -1,5 +1,6 @@
 package com.edde746.plezy.app
 
+import kotlinx.coroutines.Dispatchers
 import com.edde746.plezy.backend.ScrubPreviewSource
 import com.edde746.plezy.backend.TranscodeQualityPreset
 import com.edde746.plezy.crash.Breadcrumb
@@ -195,6 +196,12 @@ internal class PlaybackController(
     /** Plebz: the active playback is the guide's preview, not shown by the player route. */
     val previewing: StateFlow<Boolean> = mutablePreviewing.asStateFlow()
 
+    /** Plebz: the player's store rests while the guide previews, and is up to date before the player shows. */
+    private fun setPreviewing(on: Boolean) {
+        mutableActive.value?.store?.quiet = on
+        mutablePreviewing.value = on
+    }
+
     /** Plebz: the play opening now (or last opened) opens as the guide's preview. */
     private var openAsPreview = false
 
@@ -366,7 +373,7 @@ internal class PlaybackController(
             if (preview || stage) return
             Log.i(TAG) { "Already playing ${request.globalKey ?: "this URL"}: showing the player" }
             openAsPreview = false
-            mutablePreviewing.value = false
+            setPreviewing(false)
             if (mutableActive.value != null) navigator.navigate(Route.Player)
             return
         }
@@ -485,6 +492,7 @@ internal class PlaybackController(
             shaderFiles = platform.shaderFiles, importsShaders = platform.hasFileDialogs, ambientLighting = ambientLighting,
             fullscreen = platform.isFullscreen, ownsFullscreen = ownsFullscreen && platform.isFullscreen,
         )
+        store.quiet = openAsPreview
         val controls = playback.mediaControls?.let { MediaControls(store, session, it, playbackScope) }
         val discord = platform.discordPresence?.let {
             DiscordPresence(
@@ -555,7 +563,7 @@ internal class PlaybackController(
         }
         // Plebz: the guide's preview opens in its box; the player route comes with the second OK ([promotePreview]).
         if (openAsPreview) {
-            mutablePreviewing.value = true
+            setPreviewing(true)
             if (previewHosts == 0) stopPreviewSoon()
         } else if (!openOnStage) {
             // Plebz: the trailer stage is its own screen; it shows no player.
@@ -584,7 +592,7 @@ internal class PlaybackController(
     fun promotePreview(): Boolean {
         if (!mutablePreviewing.value && !(openAsPreview && opening != null)) return false
         openAsPreview = false
-        mutablePreviewing.value = false
+        setPreviewing(false)
         if (mutableActive.value != null) navigator.navigate(Route.Player)
         return true
     }
@@ -637,7 +645,7 @@ internal class PlaybackController(
     private fun returnToPreview(): Boolean {
         val active = mutableActive.value ?: return false
         if (!returnsToPreview(active)) return false
-        mutablePreviewing.value = true
+        setPreviewing(true)
         if (previewHosts == 0) stopPreviewSoon()
         return true
     }
@@ -679,6 +687,7 @@ internal class PlaybackController(
                 // Plebz: enable mpv live buffer lead, stall guard and fast variant fallback for Live TV.
                 liveBuffer = { graph.data.deviceSettings.value(AppSettings.liveTvBuffer) },
                 enablePlaybackGuards = true,
+                compute = Dispatchers.Default,
             )
         }
 

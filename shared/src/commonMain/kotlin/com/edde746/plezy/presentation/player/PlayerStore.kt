@@ -542,6 +542,22 @@ class PlayerStore(
      */
     val timeline: StateFlow<TimelineState> = mutableTimeline.asStateFlow()
 
+    /**
+     * Plebz: the player doesn't show ([com.edde746.plezy.app.PlaybackController.previewing]: the guide's preview is the
+     * picture alone): [state] and [timeline] follow at most once in [QUIET_PUBLISH], which is enough for what listens
+     * without the player (keeping the display awake), and at once as the player comes. Built with each of the engine's
+     * reports they cost a quarter of the main thread while a preview started on the box (audit 2026-12-23).
+     */
+    internal var quiet = false
+        set(value) {
+            if (field == value) return
+            field = value
+            quietPublish?.cancel()
+            quietPublish = null
+            if (!released) publish()
+        }
+    private var quietPublish: Job? = null
+
     private val mutableUserPauses = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
@@ -560,7 +576,7 @@ class PlayerStore(
         scope.launch {
             while (true) {
                 delay((MINUTE_MILLIS - clock.now().toEpochMilliseconds() % MINUTE_MILLIS).milliseconds)
-                mutableTimeline.value = buildTimeline()
+                if (!quiet) mutableTimeline.value = buildTimeline()
             }
         }
     }
@@ -3406,6 +3422,16 @@ class PlayerStore(
         evaluateUpNext()
         liftSubtitles()
         applyOptions()
+        if (!quiet) return publish()
+        if (quietPublish?.isActive != true) {
+            quietPublish = scope.launch {
+                delay(QUIET_PUBLISH)
+                publish()
+            }
+        }
+    }
+
+    private fun publish() {
         mutableState.value = buildState()
         mutableTimeline.value = buildTimeline()
     }
@@ -3795,6 +3821,9 @@ class PlayerStore(
 
         /** The volume is kept once it stops changing this long ([setVolume]). */
         val VOLUME_SAVE_DELAY = 500.milliseconds
+
+        /** Plebz: how often a store without its player on screen publishes ([quiet]). */
+        val QUIET_PUBLISH = 1.seconds
 
         /** The wheel's pixels per volume point. */
         const val WHEEL_PIXELS_PER_POINT = 20.0

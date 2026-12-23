@@ -1,17 +1,30 @@
 package com.edde746.plezy
 
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import com.edde746.plezy.log.Log
 import com.edde746.plezy.updates.PlebzUpdateDevice
+import com.edde746.plezy.updates.PlebzUpdateFiles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -65,9 +78,91 @@ internal class PlebzAndroidUpdates(context: Context, private val activity: () ->
         start(intent)
     }
 
-    override fun install(apkPath: String): Boolean {
-        val apk = File(apkPath)
+    /** From Android 12 on: the profile a release carries is in the format of its ART. */
+    override val takesProfile: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    override suspend fun install(files: PlebzUpdateFiles): Boolean {
+        val apk = File(files.apk)
         if (!apk.isFile) return false
+        val profile = files.profile?.let(::File)?.takeIf { it.isFile && takesProfile }
+        return profile?.let { installWithProfile(apk, it) } ?: open(apk)
+    }
+
+    /**
+     * Installs [apk] in a session of Android's own installer, the only way an app can hand [profile] over with it. The
+     * user confirms as ever. True once they said no, false when Android refused it, null when no session came about (the
+     * APK is then opened as before). A success ends this process.
+     */
+    private suspend fun installWithProfile(apk: File, profile: File): Boolean? {
+        val installer = context.packageManager.packageInstaller
+        var session = -1
+        var handedOver = false
+        try {
+            session = withContext(Dispatchers.IO) {
+                installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                params.setAppPackageName(context.packageName)
+                params.setInstallReason(PackageManager.INSTALL_REASON_USER)
+                params.setSize(apk.length() + profile.length())
+                val id = installer.createSession(params)
+                session = id
+                installer.openSession(id).use { open ->
+                    // Android pairs the two by their names.
+                    for ((file, name) in listOf(apk to "base.apk", profile to "base.dm")) {
+                        ensureActive()
+                        open.openWrite(name, 0, file.length()).use { out ->
+                            file.inputStream().use { it.copyTo(out, COPY_BUFFER) }
+                            open.fsync(out)
+                        }
+                    }
+                }
+                id
+            }
+            val status = commit(installer, session) { handedOver = true }
+            Log.i(TAG) { "the installer ended with status $status" }
+            return status == PackageInstaller.STATUS_FAILURE_ABORTED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, e) { "the update could not be installed in a session" }
+            return if (handedOver) false else null
+        } finally {
+            // Closed while Android asks or installs, it goes on; one never handed over is thrown away.
+            if (session >= 0 && !handedOver) runCatching { installer.abandonSession(session) }
+        }
+    }
+
+    /** Commits [session] and shows Android's question ([asked] once it is up); the status it ends with. */
+    private suspend fun commit(installer: PackageInstaller, session: Int, asked: () -> Unit): Int {
+        val results = Channel<Intent>(Channel.UNLIMITED)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                results.trySend(intent)
+            }
+        }
+        val action = "${context.packageName}.PLEBZ_UPDATE_STATUS"
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            // Mutable: the installer writes the status into it. For this app alone, and only its own session counts.
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            val status = PendingIntent.getBroadcast(context, session, Intent(action).setPackage(context.packageName), flags)
+            installer.openSession(session).use { it.commit(status.intentSender) }
+            for (intent in results) {
+                if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != session) continue
+                val code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                if (code != PackageInstaller.STATUS_PENDING_USER_ACTION) return code
+                val question = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                if (question == null || !start(question)) error("Android's question could not be shown")
+                asked()
+            }
+            error("no status")
+        } finally {
+            context.unregisterReceiver(receiver)
+        }
+    }
+
+    /** Opens [apk] in the system's installer. */
+    private fun open(apk: File): Boolean {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, APK_MIME)
@@ -102,6 +197,9 @@ internal class PlebzAndroidUpdates(context: Context, private val activity: () ->
     }
 
     private companion object {
+        const val TAG = "plebz-updates"
+        const val COPY_BUFFER = 1 shl 18
+
         const val APK_MIME = "application/vnd.android.package-archive"
 
         /** Plebz's package. */

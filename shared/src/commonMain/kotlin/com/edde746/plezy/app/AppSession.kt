@@ -422,6 +422,7 @@ class AppSession(
                     com.edde746.plezy.livetv.liveNowGames(byLeague, at).map { game -> goals[game.match.id]?.let { game.copy(goal = it) } ?: game }
                 }
             },
+            hasSources = servers.store.state.map { it.hasLiveTv },
         )
     }
 
@@ -2256,6 +2257,15 @@ class AppSession(
         )
     }
 
+    /** Plebz: set while the bound profile has no media server, reachable or not, but Live TV (IPTV alone). */
+    private val plebzLiveOnly: StateFlow<com.edde746.plezy.presentation.home.PlebzLiveOnly?> by lazy {
+        fun of(state: com.edde746.plezy.servers.MultiServerState, unsettled: Boolean, row: Boolean) =
+            com.edde746.plezy.presentation.home.PlebzLiveOnly(row).takeIf { !unsettled && state.hasLiveTv && !state.hasMediaServers }
+        val row = setting(AppSettings.showLiveNowRow)
+        combine(servers.store.state, servers.profiles.bindState, row) { state, bind, on -> of(state, bind.unsettled, on) }
+            .stateIn(scope, SharingStarted.Eagerly, of(servers.store.state.value, servers.profiles.bindState.value.unsettled, row.value))
+    }
+
     /** Home's store, kept while its route is on a stack; null for another route. */
     fun home(route: Route): HomeStore? {
         if (route != Route.Home) return null
@@ -2281,6 +2291,8 @@ class AppSession(
                 recommendationFeedback = homeRows.feedbackActions,
                 friendsPage = { plebzFriendsOffered.value },
                 plexCurated = setting(AppSettings.showPlexCuratedRows),
+                liveOnly = plebzLiveOnly,
+                reloadLiveNow = liveNow::invalidate,
             ).also { home ->
                 // Plebz: back on Home after Live TV, the row takes its favourites and layout again.
                 scope.launch {

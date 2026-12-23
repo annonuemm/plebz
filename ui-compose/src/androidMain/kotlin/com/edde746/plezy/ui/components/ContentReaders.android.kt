@@ -20,19 +20,19 @@ import androidx.compose.ui.platform.LocalContext
 internal actual fun contentReaderOn(): Boolean {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) } ?: return true
-    var on by remember(manager) { mutableStateOf(manager.readsContent()) }
+    var on by remember(manager) { mutableStateOf(manager.readsContent(context.packageName)) }
     DisposableEffect(manager) {
-        val state = AccessibilityManager.AccessibilityStateChangeListener { on = manager.readsContent() }
-        val touch = AccessibilityManager.TouchExplorationStateChangeListener { on = manager.readsContent() }
+        val state = AccessibilityManager.AccessibilityStateChangeListener { on = manager.readsContent(context.packageName) }
+        val touch = AccessibilityManager.TouchExplorationStateChangeListener { on = manager.readsContent(context.packageName) }
         manager.addAccessibilityStateChangeListener(state)
         manager.addTouchExplorationStateChangeListener(touch)
         val services = if (Build.VERSION.SDK_INT >= 33) {
-            AccessibilityManager.AccessibilityServicesStateChangeListener { on = manager.readsContent() }
+            AccessibilityManager.AccessibilityServicesStateChangeListener { on = manager.readsContent(context.packageName) }
                 .also(manager::addAccessibilityServicesStateChangeListener)
         } else {
             null
         }
-        on = manager.readsContent()
+        on = manager.readsContent(context.packageName)
         onDispose {
             manager.removeAccessibilityStateChangeListener(state)
             manager.removeTouchExplorationStateChangeListener(touch)
@@ -42,13 +42,17 @@ internal actual fun contentReaderOn(): Boolean {
     return on
 }
 
-private fun AccessibilityManager.readsContent(): Boolean = readsContent(
+private fun AccessibilityManager.readsContent(app: String): Boolean = readsContent(
     isEnabled,
     isTouchExplorationEnabled,
     getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).map {
         EnabledService(
             speaks = it.feedbackType and READING_FEEDBACK != 0,
             followsContent = it.eventTypes and CONTENT_EVENTS != 0,
+            // Plebz: a home-button helper that listens to the box's own launcher alone hears nothing of this app, and one
+            // that may not retrieve windows gets no content (audit 2026-12-23: such a one cost half the main thread).
+            hearsApp = it.packageNames.isNullOrEmpty() || app in it.packageNames,
+            mayRead = it.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT != 0,
         )
     },
 )

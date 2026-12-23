@@ -1,15 +1,21 @@
 package com.edde746.plezy.ui.livetv
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Density
+import com.edde746.plezy.ui.player.PlebzPlaneFront
 import com.edde746.plezy.ui.player.LocalVideoPlaneSlot
 import com.edde746.plezy.ui.image.reducedEffects
 import com.edde746.plezy.ui.image.glideMillis
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.animation.core.animateFloatAsState
 import com.edde746.plezy.ui.theme.PlebzIslandColors
 import androidx.compose.foundation.border
 import com.edde746.plezy.ui.theme.PLEBZ_ISLAND_CORNER
@@ -287,6 +293,27 @@ internal fun splitGroupQualityTag(label: String): Pair<String, String?> {
 
 private val QUALITY_SUFFIX_REGEX = Regex("\\s*[•·]\\s*(4K|UHD|FHD|HD)\\s*$", RegexOption.IGNORE_CASE)
 
+/** Where the group column stands at [shown]: shut, beyond the window's edge; it glides the last 24 dp in as it fades in. */
+private fun Density.groupColumnAway(shown: Float, size: Size, rtl: Boolean): Float {
+    val away = if (shown > 0f) GROUP_GLIDE.toPx() * (1f - shown) else size.width * 2
+    return if (rtl) away else -away
+}
+
+/** Returns with the first frame that came in time after the ones under way, or after [CALM_FRAMES_MOST]. */
+private suspend fun awaitCalmFrame() {
+    var last = withFrameNanos { it }
+    repeat(CALM_FRAMES_MOST) {
+        val now = withFrameNanos { it }
+        if (now - last < CALM_FRAME_NANOS) return
+        last = now
+    }
+}
+
+private const val CALM_FRAMES_MOST = 4
+
+/** One and a half frames at 60 Hz. */
+private const val CALM_FRAME_NANOS = 25_000_000L
+
 @Composable
 private fun PlebzLiveTvGroupColumn(
     options: List<LiveTvGroupOption>,
@@ -308,16 +335,32 @@ private fun PlebzLiveTvGroupColumn(
         animationSpec = tween(durationMillis = 180),
         label = "plebzGroupColumnWidth",
     )
-    // Plebz: laid over the guide, it stays composed while shut and only glides in (drawn, never laid out again).
-    val shown = animateFloatAsState(if (open) 1f else 0f, tween(glideMillis(180)), label = "plebzGroupColumnShown")
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val planeSlot = LocalVideoPlaneSlot.current
-    if (overlay && planeSlot != null) {
-        // The guide's preview picture steps under the page while the column covers it, as under the TV island.
-        val covering by remember { derivedStateOf { shown.value > 0f } }
-        LaunchedEffect(planeSlot) { snapshotFlow { covering }.collect { planeSlot.coveredByGroups = it } }
-        DisposableEffect(planeSlot) { onDispose { planeSlot.coveredByGroups = false } }
+    // Plebz: laid over the guide, it stays composed while shut and only glides in (drawn, never laid out again). The
+    // glide starts once the frames that move the cursor or fill the guide with another group are through: started with
+    // them, those frames ate a third of it on the box (audit 2026-12-23).
+    val shown = remember { Animatable(if (open) 1f else 0f) }
+    val glide = glideMillis(180)
+    LaunchedEffect(open) {
+        val target = if (open) 1f else 0f
+        if (shown.value == target) return@LaunchedEffect
+        awaitCalmFrame()
+        shown.animateTo(target, tween(glide))
     }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // The guide's preview picture punches through what is drawn before it, this column too: the video plane draws the
+    // column once more over the picture, which plays on under it ([VideoPlaneSlot.front]).
+    val planeSlot = LocalVideoPlaneSlot.current.takeIf { overlay }
+    val columnLayer = rememberGraphicsLayer()
+    val frontLayer = rememberGraphicsLayer()
+    val front = remember(rtl) { PlebzPlaneFront(columnLayer, frontLayer) { size -> groupColumnAway(shown.value, size, rtl) to shown.value } }
+    if (planeSlot != null) {
+        DisposableEffect(planeSlot, front) {
+            planeSlot.front = front
+            onDispose { if (planeSlot.front === front) planeSlot.front = null }
+        }
+    }
+    // Read as the cursor moves, not while composing: the rows stay as they are when the column opens or shuts.
+    val openNow by rememberUpdatedState(open)
     val entries = remember(options, hideCountryPrefix) {
         buildPlebzGroupColumnEntries(options, hideCountryPrefix)
     }
@@ -362,13 +405,16 @@ private fun PlebzLiveTvGroupColumn(
             .fillMaxHeight()
             .then(
                 if (overlay) {
-                    Modifier.graphicsLayer {
-                        // Shut, beyond the window's edge; it glides the last 24 dp in as it fades in.
-                        val value = shown.value
-                        val away = if (value > 0f) GROUP_GLIDE.toPx() * (1f - value) else size.width * 2
-                        translationX = if (rtl) away else -away
-                        alpha = value
-                    }
+                    Modifier
+                        .onPlaced { front.coordinates = it }
+                        .graphicsLayer {
+                            translationX = groupColumnAway(shown.value, size, rtl)
+                            alpha = shown.value
+                        }
+                        .drawWithContent {
+                            columnLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(columnLayer)
+                        }
                 } else {
                     Modifier.clipToBounds()
                 },
@@ -381,7 +427,7 @@ private fun PlebzLiveTvGroupColumn(
                 .fillMaxHeight()
                 .padding(start = GROUP_ISLAND_INSET, top = GROUP_ISLAND_INSET, bottom = GROUP_ISLAND_INSET)
                 .plebzIsland(colors, islandShape)
-                .focusProperties { canFocus = open }
+                .focusProperties { canFocus = openNow }
                 .focusGroup()
                 .onPreviewKeyEvent { event ->
                     if (open && (event.key == Key.Back || event.key == Key.Escape)) return@onPreviewKeyEvent backPress.handle(event) { leaveToNav() }
@@ -498,7 +544,6 @@ private fun PlebzLiveTvGroupColumn(
                             val displayLabel = remember(entry.label, isAll) {
                                 if (isAll) entry.label else splitGroupQualityTag(entry.label).first
                             }
-                            var rowFocused by remember { mutableStateOf(false) }
                             val groupKey = entry.option.key
                             val openGroupMenu = if (groupKey != null) ({ menuGroup = entry }) else null
                             Column(Modifier.fillMaxWidth()) {
@@ -513,10 +558,9 @@ private fun PlebzLiveTvGroupColumn(
                                     height = GROUP_ROW_HEIGHT,
                                     modifier = Modifier
                                         .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
-                                        .focusProperties { canFocus = open }
+                                        .focusProperties { canFocus = openNow }
                                         .then(if (openGroupMenu != null) Modifier.menuGestures(openGroupMenu) else Modifier)
                                         .onFocusChanged {
-                                            rowFocused = it.isFocused
                                             if (it.isFocused && selectableIndex >= 0) {
                                                 focusedSelectableIndex = selectableIndex
                                             }

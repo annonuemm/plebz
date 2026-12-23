@@ -105,6 +105,13 @@ object PlebzReleases {
         return null
     }
 
+    /**
+     * The release's profile (`….dm`, Android's "dex metadata"): installed with the APK, it has Android compile Plebz at
+     * once instead of on some idle night, until when everything runs up to three times slower (audit 2026-12-23). It fits
+     * only the APKs built with it, whichever processor they are for.
+     */
+    fun profileOf(assets: List<PlebzReleaseAsset>): PlebzReleaseAsset? = assets.firstOrNull { it.name.endsWith(".dm", ignoreCase = true) }
+
     /** [json] (one release of GitHub's API) as a release, or null without a tag. */
     fun parseRelease(json: JsonObject): PlebzRelease? {
         val tag = json.string("tag_name") ?: return null
@@ -167,17 +174,17 @@ class PlebzReleaseClient(
     }
 
     /**
-     * Downloads [asset] into [directory] (emptied first) and checks it against the digest GitHub published; the file's
+     * Downloads [asset] into [directory] (emptied first unless [beside] says to keep what is there) and checks it against the digest GitHub published; the file's
      * path. Throws on a failed or stalled download (no byte for [idleTimeout]), a mismatch or a missing digest; a file
      * that did not finish or did not match is removed. Cancelling the coroutine stops it.
      */
-    suspend fun download(asset: PlebzReleaseAsset, directory: String, onProgress: (Float) -> Unit = {}): String {
+    suspend fun download(asset: PlebzReleaseAsset, directory: String, beside: Boolean = false, onProgress: (Float) -> Unit = {}): String {
         val expected = asset.sha256 ?: throw PlebzUpdateIntegrityException("the release publishes no checksum for ${asset.name}")
         val folder = Path(directory)
         val file = Path(folder, asset.name.substringAfterLast('/'))
         withContext(Dispatchers.IO) {
             if (SystemFileSystem.exists(folder)) {
-                SystemFileSystem.list(folder).forEach { SystemFileSystem.delete(it, mustExist = false) }
+                if (!beside) SystemFileSystem.list(folder).forEach { SystemFileSystem.delete(it, mustExist = false) }
             } else {
                 SystemFileSystem.createDirectories(folder)
             }

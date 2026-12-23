@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -41,6 +42,8 @@ data class LiveNowSnapshot(
     val entries: List<LiveNowChannel> = emptyList(),
     val channels: List<LiveTvChannel> = emptyList(),
     val games: List<LiveNowGame> = emptyList(),
+    /** The Live TV sources have been asked: without entries, the viewer has no favourite channel. */
+    val asked: Boolean = false,
 )
 
 /**
@@ -111,6 +114,8 @@ class LiveNowRow(
     private val now: () -> Instant = { Clock.System.now() },
     // Plebz: today's Sport games, asked on every tick (the Sport repository keeps them as long as they hold).
     private val loadGames: suspend () -> List<LiveNowGame> = { emptyList() },
+    // Plebz: whether there is a Live TV source at all; the first one to come (after the start) is asked at once.
+    hasSources: Flow<Boolean> = flowOf(true),
 ) {
     private val mutableSnapshot = MutableStateFlow(LiveNowSnapshot())
 
@@ -120,9 +125,19 @@ class LiveNowRow(
     private var loaded: Loaded? = null
     private val reload = MutableStateFlow(0)
 
-    private class Loaded(val at: Instant, val channels: List<LiveTvChannel>, val favorites: List<FavoriteChannel>, val programs: List<LiveTvProgram>)
+    private class Loaded(
+        val at: Instant,
+        val channels: List<LiveTvChannel>,
+        val favorites: List<FavoriteChannel>,
+        val programs: List<LiveTvProgram>,
+        /** There was a source to ask. */
+        val asked: Boolean = true,
+    )
 
     init {
+        scope.launch {
+            hasSources.distinctUntilChanged().collect { if (it && loaded?.asked == false) invalidate() }
+        }
         scope.launch {
             combine(enabled.distinctUntilChanged(), visible.distinctUntilChanged(), reload) { on, shown, _ -> on to shown }.collectLatest { (on, shown) ->
                 if (!on) {
@@ -149,12 +164,12 @@ class LiveNowRow(
 
     private fun publish(data: Loaded, games: List<LiveNowGame>) {
         val entries = liveNowFavorites(data.channels, data.favorites, data.programs, now().epochSeconds)
-        mutableSnapshot.value = LiveNowSnapshot(entries, data.channels, games)
+        mutableSnapshot.value = LiveNowSnapshot(entries, data.channels, games, data.asked)
     }
 
     private suspend fun load(): Loaded? {
         val sources = servers()
-        if (sources.entries.isEmpty()) return Loaded(now(), emptyList(), emptyList(), emptyList())
+        if (sources.entries.isEmpty()) return Loaded(now(), emptyList(), emptyList(), emptyList(), asked = false)
         val channels = mutableListOf<LiveTvChannel>()
         val seen = HashSet<String>()
         val favorites = mutableListOf<FavoriteChannel>()

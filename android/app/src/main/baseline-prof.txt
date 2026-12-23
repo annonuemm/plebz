@@ -1,0 +1,11 @@
+# Plebz: Plebz's own screens and stores, which Plezy's recorded profile (generated/baselineProfiles) doesn't know: the
+# classes are compiled as the app is installed. AGP expands the wildcards against the build's classes.
+HPLcom/edde746/plezy/ui/**;->**(**)**
+HPLcom/edde746/plezy/presentation/**;->**(**)**
+HPLcom/edde746/plezy/livetv/**;->**(**)**
+HPLcom/edde746/plezy/iptv/**;->**(**)**
+HPLcom/edde746/plezy/app/**;->**(**)**
+HPLcom/edde746/plezy/image/**;->**(**)**
+HPLcom/edde746/plezy/input/**;->**(**)**
+HPLcom/edde746/plezy/format/**;->**(**)**
+HPLcom/edde746/plezy/strings/**;->**(**)**

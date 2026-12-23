@@ -23,8 +23,13 @@ for abi in arm64-v8a armeabi-v7a; do
   certs=$("$apksigner" verify --print-certs "$built/app-android-$abi-release.apk") || { echo "$abi is not signed" >&2; exit 1; }
   if /usr/bin/grep -q "CN=Android Debug" <<<"$certs"; then echo "$abi is signed with the debug key, not Plebz's own" >&2; exit 1; fi
 done
+# The profile Android compiles Plebz by as it installs it (PlebzReleases.profileOf): one for every processor, made with
+# these very APKs and of no use to any other build.
+profile=$built/baselineProfiles/0/app-android-arm64-v8a-release.dm
+cmp "$profile" "$built/baselineProfiles/0/app-android-armeabi-v7a-release.dm" || { echo "the profiles differ" >&2; exit 1; }
 mkdir -p apk
-rm -f apk/Plebz-*.apk
+rm -f apk/Plebz-*.apk apk/Plebz-*.dm
+cp "$profile" "apk/$label.dm"
 cp "$built/app-android-arm64-v8a-release.apk" "apk/$label-arm64-modern-tv-and-phones.apk"
 cp "$built/app-android-armeabi-v7a-release.apk" "apk/$label-arm32-older-devices.apk"
-ls -lh apk/*.apk
+ls -lh apk/*.apk apk/*.dm

@@ -1,5 +1,8 @@
 package com.edde746.plezy.livetv.playback
 
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.CoroutineContext
 import com.edde746.plezy.backend.MediaBackend
 import com.edde746.plezy.backend.PlaybackException
 import com.edde746.plezy.backend.PlaybackFailureReason
@@ -139,6 +142,8 @@ class LivePlayerSession(
     // Plebz: mpv live buffer lead + stall/variant fallback guards (default off so upstream scripted-clock tests stay unchanged).
     private val liveBuffer: suspend () -> LiveBufferSize = { LiveBufferSize.OFF },
     private val enablePlaybackGuards: Boolean = false,
+    /** Plebz: where the strip's guide is sorted out, away from the main thread in the app. */
+    private val compute: CoroutineContext = EmptyCoroutineContext,
 ) : PlayerSession {
     private val scope = parentScope.childScope()
     private val mutableEngineState = MutableStateFlow(EngineState())
@@ -764,7 +769,7 @@ class LivePlayerSession(
                 val at = clock.now().epochSeconds
                 val programs = readStripGuide(at)
                 if (programs.isEmpty()) return@repeat
-                stripAirings = LiveChannelStrip.airings(programs, launch.channels, at)
+                stripAirings = withContext(compute) { LiveChannelStrip.airings(programs, launch.channels, at) }
                 stripGuideAt = at
                 publishStrip()
                 return@launch

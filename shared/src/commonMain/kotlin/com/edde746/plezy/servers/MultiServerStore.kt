@@ -61,6 +61,8 @@ data class MultiServerState(
     val onlineServerCount: Int get() = onlineServerIds.size
     val totalServerCount: Int get() = serverIds.size
     val hasConnectedServers: Boolean get() = onlineServerIds.isNotEmpty()
+    /** Plebz: the profile has a media server, reachable or not (IPTV sources are none). */
+    val hasMediaServers: Boolean get() = serverIds.isNotEmpty() || expectedServerIds.isNotEmpty() || refusedServerIds.isNotEmpty()
     val hasLiveTv: Boolean get() = liveTvServers.isNotEmpty()
     val authErrorServerIds: List<ServerId> get() = authErrorServers.map { it.serverId }
     val accessDeniedServerIds: List<ServerId> get() = accessDeniedServers.map { it.serverId }

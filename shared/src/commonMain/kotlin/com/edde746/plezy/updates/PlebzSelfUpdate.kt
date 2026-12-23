@@ -45,12 +45,22 @@ interface PlebzUpdateDevice {
     /** Opens the system page that allows it. */
     fun openInstallPermission()
 
-    /** Hands [apkPath] to Android's installer; false when it could not be handed over. */
-    fun install(apkPath: String): Boolean
+    /** Whether this Android takes a release's profile with its APK ([install]); without, it isn't downloaded. */
+    val takesProfile: Boolean get() = false
+
+    /**
+     * Hands [files] to Android's installer, which asks once more; false when it could not be handed over or failed. With
+     * a profile it returns only when the installer is through without having replaced the app (the user said no, a
+     * failure): an update that succeeds ends the app.
+     */
+    suspend fun install(files: PlebzUpdateFiles): Boolean
 }
 
+/** Plebz: a downloaded update: its APK and, where the release has one and the device takes it, its [profile]. */
+data class PlebzUpdateFiles(val apk: String, val profile: String? = null)
+
 /** Plebz: an update found and ready to offer: [release], the file for this device, and what the offer's lead says. */
-data class PlebzUpdateFound(val release: PlebzRelease, val asset: PlebzReleaseAsset, val important: Boolean, val onMobileData: Boolean)
+data class PlebzUpdateFound(val release: PlebzRelease, val asset: PlebzReleaseAsset, val important: Boolean, val onMobileData: Boolean, val profile: PlebzReleaseAsset? = null)
 
 /** Plebz: the outcome of a check the user asked for. */
 sealed interface PlebzCheckResult {
@@ -112,12 +122,27 @@ class PlebzSelfUpdate(
         }
         // Shown is offered: a "Später" holds until the next offer is due.
         settings.set(AppSettings.plebzLastUpdateOfferAt, clock.now().toEpochMilliseconds())
-        return PlebzCheckResult.Found(PlebzUpdateFound(release, asset, important, device.onMobileDataOnly()))
+        return PlebzCheckResult.Found(PlebzUpdateFound(release, asset, important, device.onMobileDataOnly(), PlebzReleases.profileOf(release.assets).takeIf { device.takesProfile }))
     }
 
-    /** Downloads [update]'s file (checked against its digest); the file's path. Throws when that fails. */
-    suspend fun download(update: PlebzUpdateFound, onProgress: (Float) -> Unit): String =
-        releases.download(update.asset, device.downloadDirectory, onProgress)
+    /**
+     * Downloads [update]'s APK and its profile, both checked against their digests. Throws when the APK fails; without
+     * the profile the update only starts out slower.
+     */
+    suspend fun download(update: PlebzUpdateFound, onProgress: (Float) -> Unit): PlebzUpdateFiles {
+        val apk = releases.download(update.asset, device.downloadDirectory, onProgress = onProgress)
+        val profile = update.profile?.let {
+            try {
+                releases.download(it, device.downloadDirectory, beside = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, e) { "the update's profile could not be downloaded" }
+                null
+            }
+        }
+        return PlebzUpdateFiles(apk, profile)
+    }
 
     /**
      * Once after an update, at start: the notes since the build last started (a skipped release's too), to show under

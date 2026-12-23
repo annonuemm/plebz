@@ -88,10 +88,15 @@ data class HomeUiState(
     val loadingShape: CardShape = CardShape.POSTER,
     val shortcutsShown: Boolean = true,
     val loadingHubs: List<CardShape> = emptyList(),
+    // Plebz: nothing to show and no media server to ask, only Live TV: Home says how it fills ([LoadState.EMPTY]).
+    val liveOnly: PlebzLiveOnly? = null,
 ) {
     /** Every row in order: Continue Watching, then the hubs. */
     val rows: List<HubUi> get() = listOfNotNull(continueWatching) + hubs
 }
+
+/** Plebz: the profile has Live TV but no media server; [favouritesShow] while the "Jetzt live" row is switched on. */
+data class PlebzLiveOnly(val favouritesShow: Boolean)
 
 /** The hubs' loading shelves where the libraries tell nothing of the rows to come. */
 private val GENERIC_LOADING_SHELVES = List(3) { CardShape.POSTER }
@@ -156,6 +161,9 @@ class HomeStore(
     private val friendsPage: () -> Boolean = { false },
     // Plebz: Plex's own themed rows ([isPlexCurated]) show; off, they leave without a reload.
     private val plexCurated: StateFlow<Boolean> = MutableStateFlow(true),
+    // Plebz: the profile has no media server, only Live TV ("Nur IPTV"); no server to load from is no failure then.
+    private val liveOnly: StateFlow<PlebzLiveOnly?> = MutableStateFlow(null),
+    private val reloadLiveNow: () -> Unit = {},
 ) {
     private val data: Flow<DiscoverState> = combine(
         discover.flatMapLatest { store ->
@@ -196,11 +204,12 @@ class HomeStore(
         liveNow,
         clock24,
         extras,
+        liveOnly,
         ::withLiveNow,
     ).stateIn(
         scope,
         SharingStarted.Eagerly,
-        withLiveNow(uiState(arranged(discover.value.state.value, yearRanges.value, plexCurated.value), cardOptions.value, showServerName.value, null, libraryRow.value), liveNow.value, clock24.value, extras.value),
+        withLiveNow(uiState(arranged(discover.value.state.value, yearRanges.value, plexCurated.value), cardOptions.value, showServerName.value, null, libraryRow.value), liveNow.value, clock24.value, extras.value, liveOnly.value),
     )
 
     /** Plebz: the platform's clock setting, for the "Jetzt live" row's times. */
@@ -212,8 +221,8 @@ class HomeStore(
      * Plebz: [state] with the "Jetzt live" row ([liveNowHub]) first among the hubs, under Continue Watching, and the
      * home screen's own rows ([extras]) after it, placed among the servers' rows ([plebzHomeOrder]).
      */
-    private fun withLiveNow(state: HomeUiState, snapshot: LiveNowSnapshot, clock24: Boolean, extras: PlebzHomeExtras): HomeUiState {
-        if (state.load == LoadState.ERROR || state.load == LoadState.LOADING) return state
+    private fun withLiveNow(state: HomeUiState, snapshot: LiveNowSnapshot, clock24: Boolean, extras: PlebzHomeExtras, liveOnly: PlebzLiveOnly?): HomeUiState {
+        if (liveOnly == null && (state.load == LoadState.ERROR || state.load == LoadState.LOADING)) return state
         val row = liveNowHub(snapshot, liveNowArtwork, clock24, now().epochSeconds)
         val options = cardOptions.value
         val years = yearRanges.value
@@ -221,8 +230,13 @@ class HomeStore(
         val friends = friendsHub(extras.friends.filter { years.allows(it.item.toMediaItem()) })
         val brands = extras.brands.mapNotNull { ownHub(PlebzHomeRows.BRAND_PREFIX + it.brand.shortcut, it.brand.displayName, years.filter(it.items), it.more, options) }
         val season = extras.season?.let { ownHub(PlebzHomeRows.SEASON_ID, seasonTitle(it.season), years.filter(it.items), more = false, options) }
-        if (row == null && recommendations == null && friends == null && season == null && brands.isEmpty()) return state
+        if (row == null && recommendations == null && friends == null && season == null && brands.isEmpty()) {
+            if (liveOnly == null || state.rows.isNotEmpty()) return state
+            val waiting = liveOnly.favouritesShow && !snapshot.asked
+            return state.copy(load = if (waiting) LoadState.LOADING else LoadState.EMPTY, hubsLoading = false, error = null, liveOnly = liveOnly.takeUnless { waiting })
+        }
         val hubs = listOfNotNull(row) + plebzHomeOrder(extras.position, recommendations, friends, brands, state.hubs, season)
+        if (liveOnly != null) return state.copy(load = LoadState.CONTENT, hubs = hubs, hubsLoading = false, error = null)
         return state.copy(load = LoadState.CONTENT, hubs = hubs)
     }
 
@@ -344,6 +358,11 @@ class HomeStore(
         selectLibrary(globalKey)
     }
 
+    /** Plebz: from the hint of a Home with Live TV alone ([PlebzLiveOnly]). */
+    fun openLiveTv() {
+        navigator.select(TopLevelDestination.LIVE_TV)
+    }
+
     /** Loads again after an error, or with the servers Home shows without ([HomeUiState.failedServers]). */
     fun retry() {
         discover.value.load()
@@ -351,6 +370,8 @@ class HomeStore(
 
     /** The toolbar's Refresh: everything again; a pass that reached no server says so ([message]). */
     fun refresh() {
+        // Plebz: with Live TV alone its row is all there is to refresh.
+        if (liveOnly.value != null) return reloadLiveNow()
         val ticket = ++refreshes
         mutableRefreshing.value = true
         scope.launch {

@@ -3398,6 +3398,10 @@
     "other": "Weitere"
   },
   "plebzHome": {
+    "liveOnlyTitle": "Hier ist noch nichts",
+    "liveOnlyFavourites": "Halte im Live-TV einen Sender gedrückt, um ihn zu deinen Favoriten hinzuzufügen. Hier siehst du dann, was dort gerade läuft.",
+    "liveOnlyChannels": "Deine Sender findest du im Live-TV.",
+    "liveOnlyOpen": "Live-TV öffnen",
     "recommendedForYou": "Empfehlungen für Dich",
     "newInLibrary": "Neu in deiner Mediathek",
     "reminders": "Erinnerungen",
@@ -3594,6 +3598,8 @@
     "installPermissionBody": "Damit Plebz Updates installieren kann, erlaube es einmal unter „Unbekannte Apps installieren“. Suche danach erneut nach dem Update.",
     "openSettings": "Einstellungen öffnen",
     "downloading": "Update wird geladen …",
+    "installing": "Update wird installiert …",
+    "installingBody": "Plebz schließt sich gleich. Öffne es danach einfach wieder.",
     "updateFailed": "Das Update konnte nicht geladen oder installiert werden.",
     "checkOnStartup": "Beim Start nach Updates suchen",
     "checkOnStartupDescription": "GitHub sieht dabei deine IP-Adresse",

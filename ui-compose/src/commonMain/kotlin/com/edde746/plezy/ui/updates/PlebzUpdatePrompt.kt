@@ -67,6 +67,9 @@ internal sealed interface PlebzDialog {
     /** The download, [share] of it done (null before the size is known); Abbrechen stops it. */
     data class Downloading(val share: Float?) : PlebzDialog
 
+    /** Android installs it, which closes Plebz: said beforehand, as nothing opens it again. */
+    data object Installing : PlebzDialog
+
     data object Failed : PlebzDialog
 
     /** Notes: "Plebz wurde aktualisiert" with [lead], or Settings' "Was ist neu". */
@@ -147,7 +150,7 @@ class PlebzUpdatePrompt(private val device: PlebzUpdateDevice?, private val what
         downloading = scope.launch {
             val job = this
             var shown = -1
-            val path = try {
+            val files = try {
                 updates.download(update) { share ->
                     val percent = (share * 100).toInt()
                     // Posted to the main thread as a child of the download: once Abbrechen stops it, a late report is dropped.
@@ -163,8 +166,8 @@ class PlebzUpdatePrompt(private val device: PlebzUpdateDevice?, private val what
                 dialog = PlebzDialog.Failed
                 return@launch
             }
-            dialog = null
-            if (!device.install(path)) dialog = PlebzDialog.Failed
+            dialog = if (files.profile != null) PlebzDialog.Installing else null
+            dialog = if (device.install(files)) null else PlebzDialog.Failed
         }
     }
 
@@ -228,6 +231,13 @@ internal fun PlebzUpdateDialog(prompt: PlebzUpdatePrompt) {
             }
             OverlayActions(primary = primary) {
                 PlezyButton(T.common.cancel, prompt::dismiss, Modifier.focusRequester(primary).layoutProbe("plebzUpdate.cancel"), style = ButtonStyle.TEXT)
+            }
+        }
+        PlebzDialog.Installing -> ModalOverlay(title = T.plebzUpdates.installing, onDismiss = prompt::dismiss, initialFocus = primary, dismissOnScrim = false) {
+            Text(T.plebzUpdates.installingBody, style = MaterialTheme.typography.bodyMedium)
+            LinearProgressIndicator(Modifier.padding(top = 16.dp).fillMaxWidth())
+            OverlayActions(primary = primary) {
+                PlezyButton(T.common.close, prompt::dismiss, Modifier.focusRequester(primary).layoutProbe("plebzUpdate.close"), style = ButtonStyle.TEXT)
             }
         }
         PlebzDialog.Failed -> ModalOverlay(title = T.plebzUpdates.updateAvailableTitle, onDismiss = prompt::dismiss, initialFocus = primary) {

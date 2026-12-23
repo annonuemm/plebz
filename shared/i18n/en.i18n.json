@@ -3395,6 +3395,10 @@
     "other": "More"
   },
   "plebzHome": {
+    "liveOnlyTitle": "Nothing here yet",
+    "liveOnlyFavourites": "Press and hold a channel in Live TV to add it to your favorites. Home then shows what is on.",
+    "liveOnlyChannels": "Your channels are in Live TV.",
+    "liveOnlyOpen": "Open Live TV",
     "recommendedForYou": "Recommended for you",
     "newInLibrary": "New in your library",
     "reminders": "Reminders",
@@ -3591,6 +3595,8 @@
     "installPermissionBody": "So Plebz can install updates, allow it once under “Install unknown apps”. Then check for the update again.",
     "openSettings": "Open settings",
     "downloading": "Downloading the update …",
+    "installing": "Installing the update …",
+    "installingBody": "Plebz closes in a moment. Open it again afterwards.",
     "updateFailed": "The update could not be downloaded or installed.",
     "checkOnStartup": "Check for updates at start",
     "checkOnStartupDescription": "GitHub sees your IP address",

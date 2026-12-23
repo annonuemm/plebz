@@ -42,7 +42,13 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import com.edde746.plezy.ui.theme.drawPlebzGround
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
@@ -73,8 +79,11 @@ class VideoPlaneSlot(internal val enabled: Boolean, private val attachHost: () -
      */
     var covered by mutableStateOf(false)
 
-    /** Plebz: whether Live TV's group column lies over the page (on the reduced tier, [covered]'s rule). */
-    var coveredByGroups by mutableStateOf(false)
+    /**
+     * Plebz: Live TV's group column while it lies over the page (on the reduced tier): drawn again over the picture, so
+     * it glides across the playing preview. Stepping under the page as for [covered], the picture went out at once.
+     */
+    internal var front by mutableStateOf<PlebzPlaneFront?>(null)
 
     /**
      * How many preview boxes are on screen. None while the preview still plays (the moment it waits before stopping,
@@ -96,6 +105,33 @@ class VideoPlaneSlot(internal val enabled: Boolean, private val attachHost: () -
         return {
             boxes--
             detach()
+        }
+    }
+}
+
+/**
+ * Plebz: something of the page that lies over the preview's picture: [content] as the page recorded it, drawn again
+ * through [layer] moved sideways and faded as [state] says for its size.
+ */
+@Stable
+internal class PlebzPlaneFront(
+    private val content: GraphicsLayer,
+    private val layer: GraphicsLayer,
+    private val state: DrawScope.(Size) -> Pair<Float, Float>,
+) {
+    /** Where the page places it, before its move. */
+    var coordinates by mutableStateOf<LayoutCoordinates?>(null)
+
+    fun DrawScope.draw(picture: Rect, plane: LayoutCoordinates?) {
+        val at = coordinates?.takeIf { it.isAttached } ?: return
+        if (plane == null || !plane.isAttached) return
+        val (across, alpha) = state(at.size.toSize())
+        if (alpha <= 0f) return
+        val origin = plane.localPositionOf(at, Offset.Zero)
+        layer.record(size = at.size) { drawLayer(content) }
+        layer.alpha = alpha
+        clipRect(picture.left, picture.top, picture.right, picture.bottom) {
+            translate(origin.x + across, origin.y) { drawLayer(layer) }
         }
     }
 }
@@ -229,7 +265,7 @@ internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Mo
             // of a phone's cutout and bars, and the picture sat off centre in what was left (the user's report
             // 2026-12-20). In the box the plane keeps the page's place, so its ground lines up with the page's.
             .then(if (previewing) Modifier else Modifier.beyond(androidx.compose.foundation.layout.WindowInsets.appArea))
-            .zIndex(if (planeOverScreens(previewing, slot.covered || slot.coveredByGroups, slot.boxes, glidingNow)) 1f else -1f)
+            .zIndex(if (planeOverScreens(previewing, slot.covered, slot.boxes, glidingNow)) 1f else -1f)
             .onPlaced {
                 // The picture is measured before the plane is first placed (no plane coordinates yet: the whole
                 // plane), so a new plane lays the picture out again once it knows where it is.
@@ -276,6 +312,14 @@ internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Mo
                 addRoundRect(androidx.compose.ui.geometry.RoundRect(picture, androidx.compose.ui.geometry.CornerRadius(radius)))
             }
             clipPath(mask) { drawPlebzGround(ground, groundPicture) }
+        }
+        // The group column over the picture alone: around it the column shows as the page draws it.
+        val front = slot.front
+        if (front != null && previewing) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val picture = place(IntSize(kotlin.math.round(this.size.width).toInt(), kotlin.math.round(this.size.height).toInt()))
+                with(front) { draw(picture, slot.planeCoordinates) }
+            }
         }
     }
 }

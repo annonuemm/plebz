@@ -44,7 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -436,6 +438,7 @@ private fun ChromeContent(app: AppSession) {
     val profile = app.userMenu.state.collectAsState().value.active
     // Plebz: the video plane the TV guide's preview plays on, grown to full screen under the player (PlebzVideoPlane).
     val planeSlot = remember(app) { com.edde746.plezy.ui.player.VideoPlaneSlot(app.guidePreview, app::attachPreviewHost) }
+    val (playerLeaves, playerOpening) = com.edde746.plezy.ui.player.playerOverGuide(guideUnder, planePlayback, planeSlot)
     CompositionLocalProvider(com.edde746.plezy.ui.player.LocalVideoPlaneSlot provides planeSlot) {
     Box(Modifier.fillMaxSize().trackMenuAnchor(menuAnchor).then(backKeys).desktopShortcuts(app)) {
         com.edde746.plezy.ui.player.PlebzVideoPlane(app, planeSlot)
@@ -497,8 +500,13 @@ private fun ChromeContent(app: AppSession) {
                 }
                 NavDisplay(
                     backStack = shownScreens,
-                    // Plebz: the guide under the player shows only while the picture glides over it.
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (guideUnder && !planeSlot.gliding) 0f else 1f },
+                    // Plebz: the guide under the player shows until the picture has covered it. While the picture glides
+                    // over it, it is one finished picture: drawn anew under every frame, its hundred parts cost the box
+                    // more than a frame's time (2026-12-23).
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        alpha = if (guideUnder && planeSlot.restsFull) 0f else 1f
+                        compositingStrategy = if (planeSlot.gliding) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    },
                     onBack = { navigator.back() },
                     entryDecorators = listOf(screenStates),
                     transitionSpec = {
@@ -543,10 +551,14 @@ private fun ChromeContent(app: AppSession) {
                         }
                     },
                 )
-                if (guideUnder) {
+                if (guideUnder || playerLeaves) {
                     // The guide's place chip stays off over the picture.
-                    com.edde746.plezy.ui.navigation.PlebzHidePlace(true)
-                    Box(Modifier.fillMaxSize().focusGate { focusScreen == Route.Player }) { RouteContent(app, Route.Player) }
+                    com.edde746.plezy.ui.navigation.PlebzHidePlace(guideUnder)
+                    // On its way out the player is unseen at once, and takes no key until the guide has the cursor.
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer { alpha = if (playerLeaves) 0f else 1f }
+                            .onPreviewKeyEvent { playerLeaves }.focusGate { focusScreen == Route.Player },
+                    ) { androidx.compose.runtime.key(playerOpening) { RouteContent(app, Route.Player) } }
                 }
             }
                 }

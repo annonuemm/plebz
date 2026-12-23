@@ -618,12 +618,13 @@ private val PLEBZ_LIGHT_RING = 3.dp
  * its style ([BlankLine]), so the cards that take its place are as tall. Takes no focus.
  */
 @Composable
-fun BlankCard(shape: CardShape, modifier: Modifier = Modifier, width: Dp = rowCardWidth(shape)) {
+fun BlankCard(shape: CardShape, modifier: Modifier = Modifier, width: Dp = rowCardWidth(shape), bare: Boolean = false) {
     val fill = PlezyColors.SurfaceHigh
     val tv = LocalPlezyDimens.current.focusGrows
     val lines = if (largeFontScale()) 2 else 1
     Column(modifier.width(width)) {
         Box(Modifier.fillMaxWidth().aspectRatio(shape.aspectRatio).background(fill, MaterialTheme.shapes.medium))
+        if (bare) return@Column // Plebz: a cover without its title.
         Spacer(Modifier.height(if (tv) 10.dp else 6.dp))
         BlankLine(MaterialTheme.typography.titleSmall, lines, 0.7f, 12.dp)
         BlankLine(MaterialTheme.typography.bodySmall, lines, 0.4f, 10.dp)

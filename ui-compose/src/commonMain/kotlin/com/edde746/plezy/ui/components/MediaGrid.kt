@@ -221,17 +221,20 @@ fun mediaGridCells(shape: CardShape, appearance: Appearance): GridCells = MediaG
 /**
  * The width of a card of [shape] in a row (a shelf, a page's row of cards): the card of a grid across the screen's
  * content width, the window less the rail or the TV column and the screen's padding at both sides, at the library
- * density ([PlezyDimens.cardWidth]). A row's card is so the card of its View all grid and of the library's.
+ * density ([PlezyDimens.cardWidth]). A row's card is so the card of its View all grid and of the library's. Plebz: [bare],
+ * a TV's cover without a title under it, is larger.
  */
 @Composable
-fun rowCardWidth(shape: CardShape): Dp {
+fun rowCardWidth(shape: CardShape, bare: Boolean = false): Dp {
     val dimens = LocalPlezyDimens.current
     val density = LocalAppearance.current.libraryDensity
     val window = LocalWindowSize.current
     val beside = navigationInset + dimens.screenPadding * 2
     // Read through a derived state: the window's height changing (the keyboard's slide) doesn't recompose the card.
-    val width by remember(dimens, density, window, beside, shape) { derivedStateOf { dimens.cardWidth(shape, density, window.value.width - beside) } }
-    return width
+    val width by remember(dimens, density, window, beside, shape, bare) { derivedStateOf { dimens.cardWidth(shape, density, window.value.width - beside, bare) } }
+    // Plebz: under a spotlight the rows stand closer, and the covers take the room.
+    val bonus = if (com.edde746.plezy.ui.adaptive.LocalPlebzSpotlightRows.current && shape != CardShape.WIDE) com.edde746.plezy.ui.adaptive.PLEBZ_COVER_BONUS else 0.dp
+    return width + bonus
 }
 
 /** [PlezyDimens.gridColumns]' columns, the gap between them; the pixels a whole division leaves go to the first. */

@@ -552,9 +552,13 @@ internal fun RowsPageContent(app: AppSession, route: Route, id: SettingsPageId?,
     val stack = drawnStack(app, route)
     val place: (show: () -> Unit) -> Unit = if (beside) {
         { show ->
-            // The section beside the list gives way to the next one.
-            app.navigator.backStack.value.getOrNull(1)?.let { app.navigator.pop(it) }
+            // The section beside the list gives way to the next one. Plebz: it leaves once the next one is there, and not
+            // at all when that is the section on show (OK on its topic): popped and opened again in one go, the screen
+            // stayed drawn on a store already released, whose switches did nothing (box, 2026-12-23).
+            val before = app.navigator.backStack.value
             show()
+            val now = app.navigator.backStack.value
+            if (now != before) before.drop(1).filter { it != now.last() }.forEach(app.navigator::remove)
         }
     } else {
         { show -> show() }
@@ -1057,35 +1061,43 @@ private fun OptionItem(row: SettingOptionRow, onPick: () -> Unit, onRemove: () -
 private fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape: Shape, focus: Modifier, probe: String) {
     // The slider follows the finger at once; the store's value, once written, replaces it.
     var value by remember(row.value) { mutableFloatStateOf(row.value.toFloat()) }
-    RowSurface(shape) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RowHeading(row.title, null, row.icon?.vector, Modifier.weight(1f))
-            row.valueLabel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.MutedContent) }
-        }
-        PlezySlider(
-            value,
-            {
-                value = it
-                onChange(it.toDouble())
-            },
-            row.min.toFloat()..row.max.toFloat(),
-            steps = (row.steps - 1).coerceAtLeast(0),
-            label = row.title,
-            modifier = focus.layoutProbe(probe),
-        )
-        if (row.startLabel != null || row.endLabel != null) {
-            Row {
-                Text(row.startLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent, modifier = Modifier.weight(1f))
-                Text(row.endLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent)
+    // Plebz: on a TV the row takes the focus fill like every other row; the slider's own cue could hardly be seen.
+    var focused by remember { mutableStateOf(false) }
+    val colors = com.edde746.plezy.ui.theme.LocalPlezyColors.current
+    val lit = focused && LocalPlezyDimens.current.focusGrows
+    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (lit) colors.onFocusFill(true) else androidx.compose.material3.LocalContentColor.current) {
+        RowSurface(shape, fill = if (lit) colors.focusFill(true) else PlezyColors.SurfaceHigh) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowHeading(row.title, null, row.icon?.vector, Modifier.weight(1f))
+                row.valueLabel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.MutedContent) }
+            }
+            PlezySlider(
+                value,
+                {
+                    value = it
+                    onChange(it.toDouble())
+                },
+                row.min.toFloat()..row.max.toFloat(),
+                steps = (row.steps - 1).coerceAtLeast(0),
+                label = row.title,
+                modifier = focus.layoutProbe(probe).onFocusChanged { focused = it.isFocused },
+                onFill = lit,
+            )
+            if (row.startLabel != null || row.endLabel != null) {
+                Row {
+                    Text(row.startLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent, modifier = Modifier.weight(1f))
+                    Text(row.endLabel.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PlezyColors.MutedContent)
+                }
             }
         }
     }
+
 }
 
 /** A row that isn't one control: the grouped row's fill in [shape], [content] inside its padding. */
 @Composable
-private fun RowSurface(shape: Shape, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().background(PlezyColors.SurfaceHigh, shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+private fun RowSurface(shape: Shape, modifier: Modifier = Modifier, fill: androidx.compose.ui.graphics.Color = PlezyColors.SurfaceHigh, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().background(fill, shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
 }
 
 /** A row's icon, title and subtitle, as [GroupRow] lays them out. */

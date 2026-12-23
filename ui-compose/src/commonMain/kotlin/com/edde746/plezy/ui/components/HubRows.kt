@@ -102,7 +102,7 @@ fun HubRow(
                 }
             }
         },
-        end = if (open != null && (appearance.tv || keys)) ({ SeeAllCard(hub.shape, open, seeAllModifier.layoutProbe("${viewAllProbe(hub)}.card")) }) else null,
+        end = if (open != null && (appearance.tv || keys)) ({ SeeAllCard(hub.shape, open, seeAllModifier.layoutProbe("${viewAllProbe(hub)}.card"), rowCardWidth(hub.shape, bareCards)) }) else null,
         follow = ::followFocus,
     ) { _, item ->
         PosterCard(
@@ -110,6 +110,7 @@ fun HubRow(
             onClick = remember(onCardClick, item) { onCardClick?.let { cb -> { cb(item) } } },
             modifier = cardModifier(item),
             shape = hub.shape,
+            width = rowCardWidth(hub.shape, bareCards),
             onLongClick = remember(onCardLongClick, item) { onCardLongClick?.let { cb -> { cb(item) } } },
             bare = bareCards,
         )

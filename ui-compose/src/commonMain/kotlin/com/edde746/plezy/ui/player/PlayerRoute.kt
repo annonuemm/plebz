@@ -55,7 +55,7 @@ fun PlayerRoute(app: AppSession) {
             val hold = remember { FocusRequester() }
             Box(Modifier.fillMaxSize().focusRequester(hold).focusable().onPreviewKeyEvent { it.key != Key.Back })
             LaunchedEffect(Unit) { hold.requestFocus() }
-            SystemBackHandler { app.navigator.back() }
+            SystemBackHandler(enabled = stack.lastOrNull() == Route.Player) { app.navigator.back() }
         } else {
             val store = active.store
             val state by store.state.collectAsState()
@@ -95,6 +95,35 @@ fun PlayerRoute(app: AppSession) {
         }
     }
 }
+
+/**
+ * Plebz: whether the player closed over the guide ([overGuide] no longer) is still to stay composed, unseen: until its
+ * picture has glided back into the preview box. Taken down as the glide began, it held up the box's first three frames
+ * for 45 to 90 ms each (measured 2026-12-23). A playback that ended with the player ([onPlane] false) lets it go at once.
+ */
+@Composable
+internal fun playerOverGuide(overGuide: Boolean, onPlane: Boolean, slot: VideoPlaneSlot): PlayerOverGuide {
+    val openings = remember(slot) { IntArray(1) }
+    val opening = remember(slot, overGuide) { if (overGuide) ++openings[0] else openings[0] }
+    var stays by remember(slot) { mutableStateOf(false) }
+    LaunchedEffect(slot, overGuide) {
+        if (overGuide) {
+            stays = true
+        } else if (stays) {
+            withTimeoutOrNull(GLIDE_START_WAIT_MS) { snapshotFlow { slot.gliding }.first { it } }
+            snapshotFlow { slot.gliding }.first { !it }
+            stays = false
+        }
+    }
+    return PlayerOverGuide(leaves = stays && !overGuide && onPlane, opening = opening)
+}
+
+/**
+ * Plebz: [leaves]: closed, but still composed. [opening] counts the openings and stays the same while it leaves: opened
+ * again by an OK in mid-glide, the player must be a new one. The leaving one had handed the keys to the guide and never
+ * took them back, so the next Back moved the guide's cursor under it (2026-12-23).
+ */
+internal data class PlayerOverGuide(val leaves: Boolean, val opening: Int)
 
 /** Plebz: how long a promoted preview's player waits for the picture's glide to begin before it shows anyway. */
 private const val GLIDE_START_WAIT_MS = 150L

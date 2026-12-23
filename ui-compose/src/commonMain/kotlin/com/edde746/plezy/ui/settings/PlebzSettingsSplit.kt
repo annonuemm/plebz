@@ -101,6 +101,7 @@ internal fun PlebzTvSplit(app: AppSession, route: Route, listWidth: Dp, paneRoot
             }
         }
     }
+    val sliders = remember { PlebzPaneSliders() }
     val focusManager = LocalFocusManager.current
     // The cursor fell into the column without the user sending it (the page's focused control went: Android hands the
     // focus to the window's first control, a topic). Counted, so the page takes it back.
@@ -178,6 +179,8 @@ internal fun PlebzTvSplit(app: AppSession, route: Route, listWidth: Dp, paneRoot
                     // Left walks left in the page first (a row's own buttons); off its start edge it comes back to the
                     // topic, not to whichever topic stands level with the row.
                     if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft || !selection.inPane) return@onPreviewKeyEvent false
+                    // A slider takes Left for itself, or a remote could only ever raise it; Back and Up or Down leave it.
+                    if (sliders.held) return@onPreviewKeyEvent false
                     selection.leaving = true
                     val moved = try {
                         focusManager.moveFocus(FocusDirection.Left)
@@ -201,7 +204,7 @@ internal fun PlebzTvSplit(app: AppSession, route: Route, listWidth: Dp, paneRoot
                 .focusGroup()
                 .layoutProbe("settings.pane", reportsFocus = false),
         ) {
-            CompositionLocalProvider(LocalPaneRoot provides paneRoot) {
+            CompositionLocalProvider(LocalPaneRoot provides paneRoot, LocalPlebzPaneSliders provides sliders) {
                 if (route == Route.Settings) DefaultPane(app, restore = backInPane) else content()
             }
         }
@@ -249,3 +252,15 @@ private const val HELD_FRAMES = 30
 
 /** The frames a page has to hand the cursor on itself before the column gives it back to the pane's first control. */
 private const val FALLEN_FRAMES = 3
+
+/** Plebz: whether the cursor rests on a slider of the settings page, which then takes Left for itself. */
+internal class PlebzPaneSliders {
+    private var holder: Any? = null
+    val held: Boolean get() = holder != null
+
+    fun report(slider: Any, focused: Boolean) {
+        if (focused) holder = slider else if (holder === slider) holder = null
+    }
+}
+
+internal val LocalPlebzPaneSliders = androidx.compose.runtime.staticCompositionLocalOf<PlebzPaneSliders?> { null }

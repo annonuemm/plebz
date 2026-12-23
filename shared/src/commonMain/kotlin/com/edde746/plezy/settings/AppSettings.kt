@@ -237,6 +237,15 @@ object AppSettings {
     /** Plebz: a library's Playlists tab (off: the tab is left out; the user's call, 2026-12-17). */
     val showPlaylistsTab = bool("show_playlists_tab", false, R_E)
 
+    /**
+     * Plebz: a TV's covers in rows, 1 (small) to 5 (large); null while unset ([coverSize]). A setting of its own:
+     * [libraryDensity] comes over from Plebz 1.x, whose TV rows hardly followed it and which offered it on no TV.
+     */
+    val coverSize = AppSetting<Int?>("cover_size", null, Int.serializer().nullable, { it?.coerceIn(LIBRARY_DENSITY_RANGE) }, R_E)
+
+    /** Plebz: title and year under a TV's covers in rows and libraries; without them a row's covers are larger. */
+    val coverTitles = bool("cover_titles", false, R_E)
+
     /** Plebz: the library band's grouping button (films or folders; off: left out, the user's call 2026-12-17). */
     val showGroupingButton = bool("show_grouping_button", false, R_E)
 
@@ -712,6 +721,9 @@ object AppSettings {
     /** Plebz: Monochrom, dark, on every device (the user's call, 2026-12-17). */
     fun defaultThemeMode(@Suppress("UNUSED_PARAMETER") isTv: Boolean): ThemeMode = ThemeMode.MONO_DARK
 
+    /** Plebz: the size a TV's covers take: the one chosen, else the middle one, or the larger one the library density asks for. */
+    fun coverSize(stored: Int?, libraryDensity: Int): Int = stored ?: maxOf(libraryDensity, 3).coerceIn(LIBRARY_DENSITY_RANGE)
+
     /** Gaps between cards on a TV, where gapless cards read as one slab across the room; none elsewhere. */
     fun defaultGridSpacing(isTv: Boolean): GridSpacing = if (isTv) GridSpacing.NORMAL else GridSpacing.TIGHT
 
@@ -785,7 +797,7 @@ object AppSettings {
             updateLastCheckTime, clientIdentifier, activeAppProfileId, profileMigrationDone, currentUserUuid,
             homeUsersCache, homeUsersCacheExpiry, serversList, serverOrder,
             // Plebz: the layout choice, and Plebz 2.x's own settings.
-            layoutMode, continueWatchingPosterMode, backToRowStart, ultraBlur, colouredSymbols, symbolAccent, darkGround, showPlaylistsTab, showGroupingButton, lightDetailPages, greyArtwork, showLiveNowRow,
+            layoutMode, continueWatchingPosterMode, backToRowStart, ultraBlur, colouredSymbols, symbolAccent, darkGround, showPlaylistsTab, showGroupingButton, lightDetailPages, greyArtwork, coverSize, coverTitles, showLiveNowRow,
             showRecommendationsRow, recommendationsSource, showBrandRows, brandRowsLayout, brandRowsPosition, showFriendsActivity, showFriendsPage, showSeasonRow, showPlexCuratedRows, seerrCardEpisodeFacts, tmdbFillIn, watchlistSource, watchlistTypeFilter,
             mirrorWatchedAcrossServers, bestCopyPreference, yearFilterMovieFrom, yearFilterMovieTo, yearFilterShowFrom, yearFilterShowTo, yearFilterBeyondLibraries,
             showSportTab, sportFavouriteClub, sportFavouriteClubName, sportLeagueLayout, showDownloads, simklLedProfiles, startIntro, saver, saverMinutes, saverShows, saverNight,

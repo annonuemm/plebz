@@ -99,7 +99,6 @@ import com.edde746.plezy.ui.components.MenuChoice
 import com.edde746.plezy.ui.components.PlezyButton
 import com.edde746.plezy.ui.components.PlezySurface
 import com.edde746.plezy.ui.components.rememberCardText
-import com.edde746.plezy.ui.components.shelfSpacing
 import com.edde746.plezy.ui.home.PinnedRows
 import com.edde746.plezy.ui.home.PlebzSpotlightBackdrop
 import com.edde746.plezy.ui.home.PlebzSpotlightInfo
@@ -795,7 +794,7 @@ private fun PlebzRecommendedPage(
                             spotlightCard,
                             Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = dimens.screenPadding, top = RECOMMENDED_HEADER_ROOM, bottom = 8.dp)
+                                .padding(start = dimens.screenPadding, top = RECOMMENDED_HEADER_ROOM, bottom = com.edde746.plezy.ui.home.WORDS_GAP)
                                 .fillMaxWidth(0.57f),
                         )
                     }
@@ -810,6 +809,7 @@ private fun PlebzRecommendedPage(
                             CompositionLocalProvider(
                                 LocalBringIntoViewSpec provides PinnedRows,
                                 LocalCardText provides cardText,
+                                com.edde746.plezy.ui.adaptive.LocalPlebzSpotlightRows provides true,
                             ) {
                                 LazyColumn(
                                     state = listState,
@@ -818,7 +818,7 @@ private fun PlebzRecommendedPage(
                                         .focusGroup()
                                         .layoutProbe("libraries.recommended", reportsFocus = false),
                                     contentPadding = PaddingValues(bottom = room),
-                                    verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
+                                    verticalArrangement = Arrangement.spacedBy(com.edde746.plezy.ui.adaptive.PLEBZ_ROW_GAP),
                                 ) {
                                     itemsIndexed(hubs, key = { _, hub -> hub.id }) { index, hub ->
                                         val isFirstShelf = index == 0
@@ -865,6 +865,7 @@ private fun PlebzRecommendedPage(
                                                 onCardClick = { store.open(it.id) },
                                                 onCardLongClick = { store.menu(it.id) },
                                                 onViewAll = { store.openHub(hub.id) },
+                                                bareCards = !appearance.coverTitles,
                                             )
                                         }
                                     }

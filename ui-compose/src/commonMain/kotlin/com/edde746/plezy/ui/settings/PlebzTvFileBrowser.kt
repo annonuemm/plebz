@@ -56,9 +56,11 @@ internal fun PlebzTvFileBrowser(
     onSaved: (TvFile?) -> Unit,
     onOpened: (String?) -> Unit,
     onDismiss: () -> Unit,
+    // Without access to all files: only the folders the app may use anyway ([TvFileAccess.openRoots]).
+    ownFolders: Boolean = false,
 ) {
-    val roots = remember(files) { files.roots() }
-    var folder by remember { mutableStateOf(files.startFolder()) }
+    val roots = remember(files, ownFolders) { if (ownFolders) files.openRoots() else files.roots() }
+    var folder by remember { mutableStateOf(if (ownFolders) roots.singleOrNull() else files.startFolder()) }
     var entries by remember { mutableStateOf<List<TvFile>?>(null) }
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
@@ -150,7 +152,9 @@ internal fun parentOf(folder: TvFile, roots: List<TvFile>): TvFile? {
 /**
  * Plebz: the TV backup's way to [PlebzTvFileBrowser]: with access to the storage straight there; without, a question
  * that opens the system's page granting it once, and the browser as soon as it is granted (checked while the question
- * waits). A box without that page shows the command that grants it from a computer instead.
+ * waits). Back without the access, or on a box without that page (it names the command that grants it from a computer),
+ * the question offers to go on without: the browser then shows only the folders the app may use anyway
+ * ([TvFileAccess.openRoots]), so a backup is possible on every box.
  */
 @Composable
 internal fun PlebzTvFiles(
@@ -161,23 +165,41 @@ internal fun PlebzTvFiles(
     onDismiss: () -> Unit,
 ) {
     var granted by remember(files) { mutableStateOf(files.hasAccess()) }
+    var asked by remember { mutableStateOf(false) }
     var noPage by remember { mutableStateOf(false) }
-    if (granted) {
-        PlebzTvFileBrowser(task, files, onSaved, onOpened, onDismiss)
+    var without by remember { mutableStateOf(false) }
+    if (granted || without) {
+        PlebzTvFileBrowser(task, files, onSaved, onOpened, onDismiss, ownFolders = !granted)
         return
     }
+    val hasOwn = remember(files) { files.openRoots().isNotEmpty() }
     LaunchedEffect(files) {
         while (!files.hasAccess()) delay(ACCESS_POLL_MS)
         granted = true
     }
     ConfirmDialog(
         T.plebzBackup.accessTitle,
-        if (noPage) "${T.plebzBackup.accessNoPage}\n${files.accessCommand}" else T.plebzBackup.accessMessage,
-        if (noPage) T.common.ok else T.plebzBackup.accessAllow,
+        listOfNotNull(
+            when {
+                noPage -> "${T.plebzBackup.accessNoPage}\n${files.accessCommand}"
+                asked -> null
+                else -> T.plebzBackup.accessMessage
+            },
+            T.plebzBackup.accessWithoutMessage.takeIf { asked && hasOwn },
+        ).ifEmpty { listOf(T.plebzBackup.accessMessage) }.joinToString("\n\n"),
+        when {
+            asked && hasOwn -> T.plebzBackup.accessWithout
+            noPage -> T.common.ok
+            else -> T.plebzBackup.accessAllow
+        },
         onConfirm = {
             when {
+                asked && hasOwn -> without = true
                 noPage -> onDismiss()
-                !files.requestAccess() -> noPage = true
+                else -> {
+                    noPage = !files.requestAccess()
+                    asked = true
+                }
             }
         },
         onCancel = onDismiss,

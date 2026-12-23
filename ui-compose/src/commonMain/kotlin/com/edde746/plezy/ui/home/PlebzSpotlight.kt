@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -342,7 +343,7 @@ internal class SpotlightRows {
         val target = if (measured == null) {
             screen / 2
         } else {
-            with(LocalDensity.current) { measured.toDp() } + LocalPlezyDimens.current.sectionSpacing + GLIMPSE
+            with(LocalDensity.current) { measured.toDp() } + com.edde746.plezy.ui.adaptive.PLEBZ_ROW_GAP + GLIMPSE
         }
         return animateDpAsState(target, tween(effectMillis(ROOM_GLIDE_MS)), label = "spotlightRoom").value
     }
@@ -389,7 +390,7 @@ internal fun PlebzSpotlightFrame(
                 }
             }
             val room = if (full) screen - HEADER_ROOM else rows.height(screen)
-            list(Modifier.fillMaxWidth().height(room), room)
+            CompositionLocalProvider(com.edde746.plezy.ui.adaptive.LocalPlebzSpotlightRows provides true) { list(Modifier.fillMaxWidth().height(room), room) }
         }
     }
 }
@@ -424,8 +425,8 @@ private val SUMMARY_WIDTH = 420.dp
 /** The share of the screen's width the words may take from the start edge (Plebz 2.x leaves the last 43 % to the picture). */
 private const val WORDS_SHARE = 0.57f
 
-/** Between the words and the heading of the row under them. */
-private val WORDS_GAP = 8.dp
+/** Between the words and the heading of the row under them, which has no air of its own there. */
+internal val WORDS_GAP = 22.dp
 
 /** Plebz 2.x's corner box for the spotlight's picture, as shares of the screen (its `cornerBackdropSize`). */
 private const val CORNER_WIDTH = 0.8f
@@ -438,4 +439,4 @@ private val HEADER_ROOM = 72.dp
 private val HEADER_TOP = 9.dp
 
 /** How much of the next row shows under the row in use: its heading. */
-private val GLIMPSE = 26.dp
+private val GLIMPSE = 24.dp

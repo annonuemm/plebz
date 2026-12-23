@@ -36,7 +36,14 @@ internal class AndroidTvFiles(context: Context) : TvFileAccess {
     @SuppressLint("InvalidFragmentVersionForActivityResult")
     fun attach(activity: ComponentActivity) {
         this.activity = activity
-        legacy = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+        legacy = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+            // Refused for good, Android answers at once and shows no dialog any more: only the app's page in the settings
+            // gives the permission then.
+            val asksAgain = activity.shouldShowRequestPermissionRationale(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (granted.isNotEmpty() && granted.values.any { !it } && !asksAgain) {
+                start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }
+        }
     }
 
     fun detach(activity: ComponentActivity) {
@@ -66,13 +73,16 @@ internal class AndroidTvFiles(context: Context) : TvFileAccess {
         }
         val own = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
         val all = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-        for (intent in listOf(own, all)) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) == null) continue
-            val started = runCatching { context.startActivity(intent) }.isSuccess
-            if (started) return true
-        }
-        return false
+        // Tried, not looked up first: Android hides other apps' pages from a lookup, and a page that is there then counted
+        // as missing (reported from a Fire TV, 2026-12-23).
+        return start(own) || start(all)
+    }
+
+    private fun start(intent: Intent): Boolean {
+        val shown = activity
+        return runCatching {
+            if (shown != null) shown.startActivity(intent) else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { Log.w(TAG, it) { "No page for ${intent.action}" } }.isSuccess
     }
 
     override val accessCommand: String get() = "adb shell appops set ${context.packageName} MANAGE_EXTERNAL_STORAGE allow"
@@ -90,6 +100,24 @@ internal class AndroidTvFiles(context: Context) : TvFileAccess {
         @Suppress("DEPRECATION")
         val primary = Environment.getExternalStorageDirectory()
         return volumes.ifEmpty { listOf(TvFile(primary.absolutePath, primary.name, folder = true, removable = false)) }
+    }
+
+    /**
+     * From Android 11 the Download folder, where an app may put files of its own; the app's own folder on every volume
+     * otherwise, a stick's included (what lies there goes with the app when it is uninstalled).
+     */
+    override fun openRoots(): List<TvFile> {
+        val storage = context.getSystemService(StorageManager::class.java)
+        val own = context.getExternalFilesDirs(null).filterNotNull().map { dir ->
+            val volume = storage?.getStorageVolume(dir)
+            TvFile(dir.absolutePath, volume?.getDescription(context) ?: dir.name, folder = true, removable = volume?.isRemovable == true)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return own
+        @Suppress("DEPRECATION")
+        val download = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        download.mkdirs()
+        if (!download.isDirectory) return own
+        return listOf(TvFile(download.absolutePath, download.name, folder = true)) + own.filter { it.removable }
     }
 
     override suspend fun list(folder: TvFile): List<TvFile> = withContext(Dispatchers.IO) {

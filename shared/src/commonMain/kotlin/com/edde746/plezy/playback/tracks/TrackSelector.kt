@@ -1,5 +1,6 @@
 package com.edde746.plezy.playback.tracks
 
+import com.edde746.plezy.app.PlebzFork
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.model.BackendKind
 import com.edde746.plezy.model.MediaServerUserProfile
@@ -45,7 +46,8 @@ class TrackSelector(
     private val backend: BackendKind,
     private val sourceInfo: MediaSourceInfo?,
     private val profile: MediaServerUserProfile? = null,
-    private val captions: Boolean = SystemMediaAccessibility.preferences.value.captions,
+    // Plebz: the system's switch no longer chooses the subtitle (PlebzFork.systemCaptionsChooseSubtitles).
+    private val captions: Boolean = PlebzFork.systemCaptionsChooseSubtitles && SystemMediaAccessibility.preferences.value.captions,
 ) {
     /**
      * The best of [tracks] for subtitle [preferred]: one with the same id, title and language (a reload passing back its

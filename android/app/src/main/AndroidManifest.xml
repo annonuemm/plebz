@@ -44,9 +44,11 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
     <!-- Plebz: a TV's settings backup goes to its storage or a USB stick through the app's own file browser
          (AndroidTvFiles), as in Plebz 2.x: all-files access from Android 11, asked for once; the storage permissions
-         before. -->
+         before. Reading is declared up to Android 12L, though never asked for there: Fire OS 8 grants all-files access
+         under the app's Storage permission, and its settings closed as a viewer chose it for Plebz while other apps, which
+         declare it, worked (reported 2026-12-23; that this is the reason is a guess). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:node="replace" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" tools:node="replace" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:node="replace" />
 
     <!-- Plebz: reading the home rows (HomeRowsProvider): only apps signed with the app's own key. -->
@@ -61,6 +63,14 @@
     <!-- Package visibility (API 30+): whether a browser can open a link, and which player apps play
          video (AndroidPlayerApps: a stream at an http(s) URL, a download's content:// URI). -->
     <queries>
+        <!-- Plebz: the system's pages that grant access to all files (AndroidTvFiles). -->
+        <intent>
+            <action android:name="android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION" />
+        </intent>
         <!-- Plebz: whether the device lets the viewer choose a screensaver (AndroidSaver). -->
         <intent>
             <action android:name="android.settings.DREAM_SETTINGS" />

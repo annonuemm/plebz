@@ -58,6 +58,12 @@ object PlebzFork {
     val pickShowsRoot: Boolean get() = true
 
     /**
+     * The system's captions switch (Android's accessibility settings) turns "off" and "forced only" into full subtitles.
+     * Off, as in Plebz 1.x: the choice follows the account's and the title's settings alone, the same on every device.
+     */
+    val systemCaptionsChooseSubtitles: Boolean get() = false
+
+    /**
      * Settings as Plebz 2.x orders them: topics in three groups, each a page of its own, the topics' column beside the
      * page on a TV ([com.edde746.plezy.presentation.settings.PlebzTopic]). Plezy's own tests of its settings screens
      * switch it off for their run, keeping Plezy's hub.

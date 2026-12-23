@@ -331,11 +331,13 @@ internal object PlebzTopicLayouts {
             "library",
             T.settings.libraryAndCards,
             listOf(
+                // The switch first: Left on a slider moves it instead of going back to the topics.
+                TopicPick(AppearancePage.COVER_TITLES), TopicPick(AppearancePage.COVER_SIZE),
                 notOnTv(AppearancePage.VIEW_MODE), notOnTv(AppearancePage.LIBRARY_DENSITY), notOnTv(AppearancePage.GRID_SPACING),
                 TopicPick(AppearancePage.EPISODE_POSTER_MODE), notOnTv(AppearancePage.SHOW_EPISODE_NUMBER),
             ) + pick(
                 AppearancePage.SHOW_SEASON_POSTERS, AppearancePage.HIDE_SPOILERS, AppearancePage.SHOW_WATCHED_INDICATORS,
-                AppearancePage.TV_FULL_CARDS, PlebzRowsPage.SEERR_EPISODE_FACTS, AppearancePage.SHOW_PLAYLISTS_TAB, AppearancePage.SHOW_GROUPING_BUTTON,
+                PlebzRowsPage.SEERR_EPISODE_FACTS, AppearancePage.SHOW_PLAYLISTS_TAB, AppearancePage.SHOW_GROUPING_BUTTON,
             ),
         ),
     )

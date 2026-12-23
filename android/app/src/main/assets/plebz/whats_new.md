@@ -13,6 +13,24 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.0.2 (Build 1003)
+
+### Cover am Fernseher
+- Die Cover sind wieder größer, und du kannst ihre Größe selbst einstellen.
+- Titel und Jahr unter den Covern lassen sich wieder einschalten. Beides findest du unter Einstellungen → Poster und Detailseiten.
+
+### Live-TV
+- Der Wechsel zwischen Vorschau und Vollbild läuft deutlich flüssiger.
+
+### Behoben
+- Schalter und Regler in den Einstellungen reagieren am Fernseher wieder zuverlässig.
+- Eine Sicherung lässt sich am Fernseher auch speichern, wenn das Gerät den Dateizugriff nicht erlaubt.
+- Der Hinweis „Zum Beenden erneut Zurück drücken“ bleibt nicht mehr stehen.
+- Welche Untertitel an sind, richtet sich wieder nur nach deinem Konto und nicht mehr nach den Bedienungshilfen des Geräts.
+
+### Updates
+- Vor dem Installieren steht jetzt dabei, dass es einen Moment dauern kann.
+
 ## 2.0.1 (Build 996)
 
 ### Live-TV

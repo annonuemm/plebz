@@ -319,7 +319,8 @@ internal fun HomeContent(
                     // Plebz: "Jetzt live" has no View all: no page lists it (Live TV's guide is its whole list).
                     onViewAll = if (hub.id == HomeStore.LIVE_NOW_ID) null else ({ actions.viewAll(hub) }),
                     // Plebz: in the TV arrangement Home's rows are bare posters, as Plebz 2.x's.
-                    bareCards = spotlight,
+                    // Title and year under them where the viewer asks for them; "Jetzt live" tiles say it themselves.
+                    bareCards = spotlight && (!appearance.coverTitles || hub.id == HomeStore.LIVE_NOW_ID),
                 )
             }
         }
@@ -341,11 +342,11 @@ internal fun HomeContent(
                         } else {
                             PaddingValues(top = (if (dimens.focusGrows) 24.dp else 12.dp) + statusBarOverlap, bottom = maxOf(dimens.sectionSpacing, if (dimens.focusGrows) TvSafeVertical else 0.dp))
                         },
-                        verticalArrangement = Arrangement.spacedBy(dimens.shelfSpacing),
+                        verticalArrangement = Arrangement.spacedBy(if (spotlight) com.edde746.plezy.ui.adaptive.PLEBZ_ROW_GAP else dimens.shelfSpacing),
                     ) {
                         when {
                             continueWatching != null -> item(key = CONTINUE_WATCHING, contentType = SHELF) { shelf(continueWatching, 0) }
-                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape) }
+                            loading -> item(key = CONTINUE_WATCHING, contentType = LOADING) { LoadingShelf(T.discover.continueWatching, shape = state.loadingShape, bare = spotlight && !appearance.coverTitles) }
                         }
                         if (!spotlight) {
                             item(key = SHORTCUTS, contentType = SHORTCUTS) {
@@ -377,7 +378,7 @@ internal fun HomeContent(
                                 itemsIndexed(hubs, key = { _, hub -> hub.id }, contentType = { _, _ -> SHELF }) { index, hub ->
                                     shelf(hub, keys.size - hubs.size + index)
                                 }
-                                if (state.hubsLoading) items(state.loadingHubs, contentType = { LOADING }) { LoadingShelf("", shape = it) }
+                                if (state.hubsLoading) items(state.loadingHubs, contentType = { LOADING }) { LoadingShelf("", shape = it, bare = spotlight && !appearance.coverTitles) }
                             }
                         }
                     }

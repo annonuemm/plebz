@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The system's media accessibility settings. The subtitle choice follows [captions] ([com.edde746.plezy.playback.tracks.TrackSelector]).
+ * The system's media accessibility settings. The subtitle choice follows [captions] ([com.edde746.plezy.playback.tracks.TrackSelector])
+ * only with [com.edde746.plezy.app.PlebzFork.systemCaptionsChooseSubtitles], which Plebz leaves off.
  * @param captions captions whenever there is speech: Apple's Closed Captions + SDH, Android's captions switch.
  * @param audioDescriptions an audio description of the picture: Apple's Audio Descriptions, Android 13+'s Audio
  *   description.

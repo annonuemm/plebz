@@ -64,6 +64,10 @@ data class AppearanceSettings(
     val lightDetailPages: Boolean = false,
     /** Plebz: [AppSettings.greyArtwork]. */
     val greyArtwork: Boolean = false,
+    /** Plebz: [AppSettings.coverSize]; null while never chosen. */
+    val coverSize: Int? = null,
+    /** Plebz: [AppSettings.coverTitles]. */
+    val coverTitles: Boolean = false,
     /** Plebz: [AppSettings.startIntro]. */
     val startIntro: StartIntroStyle = StartIntroStyle.FILM,
 ) {
@@ -77,6 +81,7 @@ data class AppearanceSettings(
             AppSettings.layoutMode, AppSettings.backToRowStart, AppSettings.ultraBlur, AppSettings.showSportTab,
             AppSettings.colouredSymbols, AppSettings.symbolAccent, AppSettings.darkGround, AppSettings.showGroupingButton,
             AppSettings.lightDetailPages, AppSettings.greyArtwork, AppSettings.showDownloads, AppSettings.startIntro,
+            AppSettings.coverSize, AppSettings.coverTitles,
         )
 
         /** The stored settings now and after every change. */
@@ -115,6 +120,8 @@ data class AppearanceSettings(
             greyArtwork = values[25] as Boolean,
             showDownloads = values[26] as Boolean,
             startIntro = values[27] as StartIntroStyle,
+            coverSize = values[28] as Int?,
+            coverTitles = values[29] as Boolean,
         )
     }
 }
@@ -164,6 +171,8 @@ data class Appearance(
     val lightDetailPages: Boolean = false,
     /** Plebz: artwork drawn in greys, logos in colour ([AppSettings.greyArtwork]). */
     val greyArtwork: Boolean = false,
+    /** Plebz: title and year under a TV's covers in rows and libraries ([AppSettings.coverTitles]). */
+    val coverTitles: Boolean = false,
     /** Plebz: what plays while the app starts ([AppSettings.startIntro]). */
     val startIntro: StartIntroStyle = StartIntroStyle.FILM,
 ) {
@@ -182,7 +191,8 @@ data class Appearance(
                 theme = AppTheme.resolve(settings.themeMode, settings.customThemePalette?.let(Palette::of), supporterUnlocked, tv),
                 formFactor = formFactor,
                 gridSpacing = settings.gridSpacing ?: AppSettings.defaultGridSpacing(tv),
-                libraryDensity = settings.libraryDensity.coerceIn(1, 5),
+                // Plebz: a TV's covers have a size of their own.
+                libraryDensity = if (tv) AppSettings.coverSize(settings.coverSize, settings.libraryDensity) else settings.libraryDensity.coerceIn(1, 5),
                 viewMode = settings.viewMode,
                 episodeThumbnails = settings.episodePosterMode == EpisodePosterMode.EPISODE_THUMBNAIL,
                 tvFullCardLayout = settings.tvFullCardLayout,
@@ -201,6 +211,7 @@ data class Appearance(
                 showGroupingButton = settings.showGroupingButton,
                 lightDetailPages = settings.lightDetailPages,
                 greyArtwork = settings.greyArtwork,
+                coverTitles = tv && settings.coverTitles,
                 startIntro = settings.startIntro,
             )
         }

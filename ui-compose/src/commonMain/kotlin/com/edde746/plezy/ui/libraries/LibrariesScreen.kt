@@ -1181,7 +1181,7 @@ internal fun PagedItemsGrid(
                     layerMotion = appearance.tv,
                     columnsOverride = if (plebz != null && shape == CardShape.POSTER) GridCells.Fixed(PLEBZ_GRID_COLUMNS) else null,
                     gutterOverride = if (plebz != null) PLEBZ_GRID_GUTTER else null,
-                    bareCards = plebz != null,
+                    bareCards = plebz != null && !appearance.coverTitles,
                 )
                 if (total == 0) empty?.invoke()
                 // A later page failed: over the grid's foot, so no card moves; Retry asks for it again.

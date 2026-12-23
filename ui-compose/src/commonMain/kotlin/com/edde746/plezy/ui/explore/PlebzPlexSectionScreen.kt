@@ -350,7 +350,7 @@ internal fun PlebzPlexSectionTvBody(
                         listModifier.then(navigation.modifier).layoutProbe("plexSection.list", reportsFocus = false),
                         state = list,
                         contentPadding = PaddingValues(bottom = room),
-                        verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
+                        verticalArrangement = Arrangement.spacedBy(com.edde746.plezy.ui.adaptive.PLEBZ_ROW_GAP),
                     ) {
                         itemsIndexed(hubs, key = { _, hub -> hub.id }) { index, hub ->
                             CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
@@ -366,7 +366,7 @@ internal fun PlebzPlexSectionTvBody(
                                     },
                                     onCardClick = { onCardClick(shelfItems, it.id) },
                                     onCardLongClick = { onCardLongClick(shelfItems, it.id) },
-                                    bareCards = true,
+                                    bareCards = !appearance.coverTitles,
                                 )
                             }
                         }

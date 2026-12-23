@@ -16,6 +16,9 @@ import kotlin.math.ceil
 /** The overscan-safe band along a TV's top and bottom edges: 5 % of its 540 dp height. */
 val TvSafeVertical = 27.dp
 
+/** Plebz: a TV's smallest covers, of the middle ones. */
+private const val SMALLEST_TV_COVER = 0.78f
+
 /**
  * Size tokens for the window at hand ([com.edde746.plezy.ui.adaptive.AdaptiveLayout] provides them): dense on
  * phones, a step roomier on tablets and desktop, larger on TV (10-foot viewing) where focused elements also grow.
@@ -75,7 +78,11 @@ data class PlezyDimens(
      * TV), wide cards stand as many across as in the device's own grid and posters and squares as many as are each at
      * least 1.2 times the device's own, so they read from across a room.
      */
-    fun gridColumns(shape: CardShape, density: Int, width: Dp): Int {
+    fun gridColumns(shape: CardShape, density: Int, width: Dp, bare: Boolean = false): Int {
+        // Plebz: a cover without its title takes the room of one column more, as in Plebz 1.x.
+        if (bare && device == null && gridRoundsUp && shape != CardShape.WIDE) {
+            return (gridColumns(shape, density, width) - 1).coerceAtLeast(1)
+        }
         device?.let { own ->
             if (shape == CardShape.WIDE) return own.gridColumns(shape, density, width)
             val least = own.cardWidth(shape, density, width) * 1.2f
@@ -83,7 +90,9 @@ data class PlezyDimens(
         }
         val factor = densityFactor(density).toFloat()
         val columns = if (gridRoundsUp) {
-            val most = posterWidth * (2f / 3f + 2f / 3f * factor) * (if (shape == CardShape.WIDE) 1.9f else 1f)
+            // Plebz: a TV's smallest covers stay readable from a couch (Plezy's are a third narrower than the middle ones).
+            val scale = if (focusGrows && shape != CardShape.WIDE) maxOf(SMALLEST_TV_COVER, 2f / 3f + 2f / 3f * factor) else 2f / 3f + 2f / 3f * factor
+            val most = posterWidth * scale * (if (shape == CardShape.WIDE) 1.9f else 1f)
             ceil(width / (most + gutter)).toInt()
         } else {
             val shaped = when (shape) {
@@ -101,8 +110,8 @@ data class PlezyDimens(
      * [gridColumns]. A grid's cards are its columns; a row's are the columns of a grid across the screen's content
      * width ([com.edde746.plezy.ui.components.rowCardWidth]), so a row's card is the card of its View all grid.
      */
-    fun cardWidth(shape: CardShape, density: Int, width: Dp): Dp {
-        val columns = gridColumns(shape, density, width)
+    fun cardWidth(shape: CardShape, density: Int, width: Dp, bare: Boolean = false): Dp {
+        val columns = gridColumns(shape, density, width, bare)
         return ((width - gutter * (columns - 1)) / columns).coerceAtLeast(0.dp)
     }
 

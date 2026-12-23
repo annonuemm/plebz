@@ -254,8 +254,12 @@ class ShellStore(
     }
 
     private fun disarmExit() {
+        if (exitWindow == null) return
         exitWindow?.cancel()
         exitWindow = null
+        // Plebz: the prompt goes with it. The app's process outlives an exit: opened again, it still showed the prompt, for
+        // good (a user's report 2026-12-23).
+        publish()
     }
 
     private fun visibleFor(availability: ShellAvailability) =

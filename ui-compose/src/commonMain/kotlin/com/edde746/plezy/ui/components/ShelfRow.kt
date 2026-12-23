@@ -194,7 +194,8 @@ fun <T> ShelfRow(
             // centred on the heading's line, whatever its own height. A large font's line takes more than the room.
             val line = with(LocalDensity.current) { sectionTitleStyle().lineHeight.toDp() }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = HeaderHeight).padding(horizontal = dimens.screenPadding),
+                // Plebz: under a spotlight no air above the heading but the rows' own gap.
+                Modifier.fillMaxWidth().heightIn(min = if (com.edde746.plezy.ui.adaptive.LocalPlebzSpotlightRows.current) line else HeaderHeight).padding(horizontal = dimens.screenPadding),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 SectionTitle(title, Modifier.weight(1f))
@@ -391,14 +392,14 @@ const val SHELF_LOAD_AHEAD: Int = 8
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LoadingShelf(title: String, modifier: Modifier = Modifier, shape: CardShape = CardShape.POSTER) {
+fun LoadingShelf(title: String, modifier: Modifier = Modifier, shape: CardShape = CardShape.POSTER, bare: Boolean = false) {
     ShelfRow(
         title = title,
         items = BLANK_CARDS,
         key = { it },
         modifier = modifier,
         action = { PlebzLoader(Modifier.size(24.dp)) }, // Plebz: its loader
-    ) { _, _ -> BlankCard(shape) }
+    ) { _, _ -> BlankCard(shape, width = rowCardWidth(shape, bare), bare = bare) }
 }
 
 private val BLANK_CARDS = List(8) { it }

@@ -419,7 +419,7 @@ internal fun PlebzSeerrShelfTvBody(
                         listModifier.then(navigation.modifier).layoutProbe("seerrShelf.list", reportsFocus = false),
                         state = list,
                         contentPadding = PaddingValues(bottom = room),
-                        verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
+                        verticalArrangement = Arrangement.spacedBy(com.edde746.plezy.ui.adaptive.PLEBZ_ROW_GAP),
                     ) {
                         itemsIndexed(hubs, key = { _, hub -> hub.id }) { index, hub ->
                             CompositionLocalProvider(LocalBringIntoViewSpec provides platformScroll) {
@@ -437,7 +437,7 @@ internal fun PlebzSeerrShelfTvBody(
                                     onCardClick = { onCardClick(shelfItems, it.id) },
                                     onCardLongClick = { onCardLongClick(shelfItems, it.id) },
                                     onViewAll = { onViewAll(hub) },
-                                    bareCards = true,
+                                    bareCards = !appearance.coverTitles,
                                 )
                             }
                         }

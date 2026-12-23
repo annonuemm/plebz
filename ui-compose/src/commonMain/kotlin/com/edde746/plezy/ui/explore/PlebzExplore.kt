@@ -352,7 +352,7 @@ internal fun PlebzExploreContent(
                             listModifier.then(navigation.modifier).layoutProbe("explore.list", reportsFocus = false),
                             state = list,
                             contentPadding = PaddingValues(bottom = room),
-                            verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
+                            verticalArrangement = Arrangement.spacedBy(com.edde746.plezy.ui.adaptive.PLEBZ_ROW_GAP),
                         ) {
                             itemsIndexed(hubs, key = { _, hub -> hub.id }) { index, hub ->
                                 val row = rows.getOrNull(index)
@@ -396,7 +396,7 @@ internal fun PlebzExploreContent(
                                             onCardClick = { open(shelfItems, it.id) },
                                             onCardLongClick = { openMenu(shelfItems, it.id) },
                                             onViewAll = { rows.firstOrNull { it.hub.id == hub.id }?.let(intents.openViewAll) },
-                                            bareCards = true,
+                                            bareCards = !appearance.coverTitles,
                                         )
                                     }
                                 }

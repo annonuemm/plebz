@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -324,9 +325,14 @@ internal fun PlezySlider(
     label: String,
     modifier: Modifier = Modifier,
     onChangeFinished: (() -> Unit)? = null,
+    // Plebz: drawn on a focus fill, in its ink.
+    onFill: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     val interactions = remember { MutableInteractionSource() }
+    // Plebz: on a TV's settings page the slider holds Left while it has the cursor.
+    val sliders = LocalPlebzPaneSliders.current
+    androidx.compose.runtime.DisposableEffect(sliders, interactions) { onDispose { sliders?.report(interactions, false) } }
     Slider(
         value = value.coerceIn(range),
         onValueChange = onChange,
@@ -334,9 +340,15 @@ internal fun PlezySlider(
         valueRange = range,
         steps = steps,
         interactionSource = interactions,
-        colors = SliderDefaults.colors(thumbColor = PlezyColors.Primary, activeTrackColor = PlezyColors.Primary, inactiveTrackColor = PlezyColors.SurfaceHighest),
+        colors = if (onFill) {
+            val ink = androidx.compose.material3.LocalContentColor.current
+            SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = ink.copy(alpha = 0.2f))
+        } else {
+            SliderDefaults.colors(thumbColor = PlezyColors.Primary, activeTrackColor = PlezyColors.Primary, inactiveTrackColor = PlezyColors.SurfaceHighest)
+        },
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { sliders?.report(interactions, it.isFocused) }
             .focusGrowth(CircleShape, grows = false)
             .semantics { contentDescription = label }
             .onPreviewKeyEvent { event ->

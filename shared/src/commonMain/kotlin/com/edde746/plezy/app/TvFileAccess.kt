@@ -18,6 +18,12 @@ interface TvFileAccess {
     /** The storage volumes: internal storage, a USB stick, an SD card. */
     fun roots(): List<TvFile>
 
+    /**
+     * The folders the app may write to and read its own files from without that access: the way to a backup on a box that
+     * won't grant it (a Fire TV, 2026-12-23).
+     */
+    fun openRoots(): List<TvFile> = emptyList()
+
     /** [folder]'s folders and files, folders first, each by name; hidden ones left out. */
     suspend fun list(folder: TvFile): List<TvFile>
 

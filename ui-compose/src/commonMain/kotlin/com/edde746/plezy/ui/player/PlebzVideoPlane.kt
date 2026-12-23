@@ -1,9 +1,6 @@
 package com.edde746.plezy.ui.player
 
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -26,8 +23,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
@@ -54,9 +53,6 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.ui.app.LocalPlezyPlatform
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 
 /**
  * Plebz: where the TV guide's preview box sits (in the root's coordinates), and whether the guide previews at all
@@ -97,6 +93,13 @@ class VideoPlaneSlot(internal val enabled: Boolean, private val attachHost: () -
      * player's controls wait for it to end (PlayerRoute), so nothing heavy is built while it moves.
      */
     var gliding by mutableStateOf(false)
+        internal set
+
+    /**
+     * Plebz: the picture rests in full screen and covers the guide under it, which then needs no drawing. False from the
+     * first frame of a glide on, or the guide went out for a frame before the picture set out.
+     */
+    var restsFull by mutableStateOf(false)
         internal set
 
     internal fun attach(): () -> Unit {
@@ -207,35 +210,38 @@ internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Mo
     // Only the move between the box and full screen glides; while it stays in the box the picture follows the box at
     // once, else a guide whose layout shifts (its group column opening) leaves the picture trailing and the hole it
     // punches showing what lies beneath.
-    val plane = remember { Animatable(target, Rect.VectorConverter) }
-    var wasPreviewing by remember { mutableStateOf(previewing) }
-    var glideEnds by remember { mutableStateOf<TimeMark?>(null) }
-    var gliding by remember { mutableStateOf(false) }
-    // The glide counts from the frame previewing changes, before its animation has started.
-    val glidingNow = gliding || previewing != wasPreviewing
+    val glide = remember {
+        slot.restsFull = !previewing
+        PlebzPlaneGlide(target, toBox = previewing)
+    }
+    // The glide counts from the frame previewing changes, before its first step.
+    val glidingNow = glide.movingTo(previewing)
+    val gliding by rememberUpdatedState(glidingNow)
     SideEffect { slot.gliding = glidingNow }
-    LaunchedEffect(target, previewing) {
-        if (previewing != wasPreviewing) {
-            wasPreviewing = previewing
-            glideEnds = TimeSource.Monotonic.markNow() + PLANE_MILLIS.milliseconds
-        }
-        val left = glideEnds?.let { -it.elapsedNow().inWholeMilliseconds } ?: 0L
-        if (left > 0) {
-            gliding = true
-            try {
-                plane.animateTo(target, tween(left.toInt()))
-            } finally {
-                gliding = false
+    val currentTarget by rememberUpdatedState(target)
+    LaunchedEffect(target, glidingNow) { if (!glidingNow) glide.rest(target) }
+    LaunchedEffect(previewing) {
+        glide.begin(previewing)
+        if (!glide.moving) return@LaunchedEffect
+        slot.restsFull = false
+        // Android's animation speed (0 with animations off: there at once).
+        val pace = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        var last = 0L
+        var arrived = false
+        while (!arrived) {
+            withFrameNanos { now ->
+                val millis = if (last == 0L) FIRST_STEP else (now - last) / 1_000_000f
+                last = now
+                arrived = if (pace > 0f) glide.step(currentTarget, millis / pace) else glide.finish(currentTarget)
+                if (arrived) slot.restsFull = !previewing
             }
-        } else {
-            plane.snapTo(target)
         }
     }
     // Where the picture goes, in the plane's coordinates: the glide's rectangle while it glides; else the preview box
     // as it is placed now, or the whole plane.
     fun place(planeSize: IntSize): Rect {
         val planeCoordinates = slot.planeCoordinates
-        if (gliding) return plane.value.translate(-(planeCoordinates?.positionInRoot() ?: origin))
+        if (gliding) return glide.at.translate(-(planeCoordinates?.positionInRoot() ?: origin))
         val box = slot.boxCoordinates?.takeIf { it.isAttached }
         if (currentPreviewing && box != null && planeCoordinates != null && planeCoordinates.isAttached) {
             return planeCoordinates.localBoundingBoxOf(box, clipBounds = false)
@@ -283,11 +289,6 @@ internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Mo
         // its corners (a surface view can't be clipped), squaring off as the picture grows to full screen. The ground is
         // the screen's own, light and grain included, drawn at the plane's size so it lines up with the page's
         // (a flat colour showed as square patches over the grained ground, the user's report 2026-12-19).
-        val corner by androidx.compose.animation.core.animateDpAsState(
-            if (previewing) PREVIEW_CORNER else 0.dp,
-            tween(PLANE_MILLIS),
-            label = "planeCorner",
-        )
         val ground = com.edde746.plezy.ui.theme.LocalPlezyColors.current.background
         val groundPicture = com.edde746.plezy.ui.theme.LocalPlebzGround.current
         val scale = remember { PlaneScale() }
@@ -303,15 +304,12 @@ internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Mo
         }
         // Over the picture, in the plane's own coordinates (not shrunk with it), where the picture lies now.
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val radius = corner.toPx()
+            val radius = PREVIEW_CORNER.toPx() * glide.corner
             if (radius <= 0f) return@Canvas
             val picture = place(IntSize(kotlin.math.round(this.size.width).toInt(), kotlin.math.round(this.size.height).toInt()))
-            val mask = androidx.compose.ui.graphics.Path().apply {
-                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                addRect(picture)
-                addRoundRect(androidx.compose.ui.geometry.RoundRect(picture, androidx.compose.ui.geometry.CornerRadius(radius)))
-            }
-            clipPath(mask) { drawPlebzGround(ground, groundPicture) }
+            // Corner by corner: one shape round the whole picture had to be filled and handed to the GPU as large as the
+            // picture on every frame of the glide.
+            for (cut in cornerCuts(picture, radius)) clipPath(cut) { drawPlebzGround(ground, groundPicture) }
         }
         // The group column over the picture alone: around it the column shows as the page draws it.
         val front = slot.front
@@ -324,7 +322,24 @@ internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Mo
     }
 }
 
-private const val PLANE_MILLIS = 280
+/** The glide's first frame: one refresh at 60 Hz. */
+private const val FIRST_STEP = 16.7f
+
+/** What rounding [picture]'s corners by [radius] takes off: one small shape for each corner. */
+internal fun cornerCuts(picture: Rect, radius: Float): List<Path> {
+    fun cut(x: Float, y: Float, inX: Float, inY: Float, start: Float) = Path().apply {
+        val centre = Offset(x + inX * radius, y + inY * radius)
+        moveTo(x, y)
+        arcTo(Rect(centre, radius), start, 90f, forceMoveTo = false)
+        close()
+    }
+    return listOf(
+        cut(picture.left, picture.top, 1f, 1f, 180f),
+        cut(picture.right, picture.top, -1f, 1f, 270f),
+        cut(picture.right, picture.bottom, -1f, -1f, 0f),
+        cut(picture.left, picture.bottom, 1f, -1f, 90f),
+    )
+}
 
 /** Plebz: the preview picture's corner radius in the guide. */
 private val PREVIEW_CORNER = 12.dp

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plebz: the launcher icon's ground, black as in Plebz 2.x (scripts/brand/make_brand_assets.py there). -->
+<resources>
+    <color name="plebz_launcher_background">#000000</color>
+</resources>

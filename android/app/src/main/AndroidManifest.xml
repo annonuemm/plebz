@@ -1,178 +1,487 @@
-<!-- android:installLocation="auto" is what makes the app eligible to be moved to adoptable
-     storage (a USB drive adopted by an Android TV, an adopted SD card), which relocates the
-     private data directory — and therefore downloads — along with the APK. Plezy declares none
-     of the components this is unsafe for: no app widget, IME, live wallpaper, device admin,
-     accessibility service, sync adapter or account authenticator. -->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- installLocation auto lets the system move the app to adoptable storage (a USB drive an Android TV adopted, an adopted
+     SD card), which moves its private data, the downloads with it. The app declares none of the components that is
+     unsafe for (app widgets, input methods, live wallpapers, device admins, accessibility services, sync adapters,
+     account authenticators). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Plebz: held only by apps signed with this app's key (a launcher of its own), which read the
-         home rows through HomeRowsProvider without asking. -->
-    <permission
-        android:name="app.plebz.permission.HOME_ROWS"
-        android:protectionLevel="signature" />
-    <!-- Plebz: hand a downloaded update to the system installer (the viewer confirms it). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
 
+    <!-- The app runs from Android 7.1 (Fire OS 6, minSdk 25); the watch-together relay client (party.openwatch) declares
+         26 but needs nothing above 25: its classes call no platform API newer than 25 (java.lang and java.util only; D8
+         desugars its lambdas and string concatenation at minSdk 25), and it runs on the app's own Ktor, coroutines and
+         serialization. -->
+    <uses-sdk tools:overrideLibrary="party.openwatch" />
 
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-    <uses-permission android:name="android.permission.REORDER_TASKS"/>
-
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
-
-    <!-- Explicitly remove media permissions that media_kit may add -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Plebz: sideloaded, so no Supporter purchase (SupporterMode.OFF): Play Billing's permission comes out, as in
+         Plebz 2.x. Pinned by PlebzNetworkSecurityTest. -->
+    <uses-permission android:name="com.android.vending.BILLING" tools:node="remove" />
+    <!-- The process follows the default network (ProcessNetwork): offline states, Wi-Fi only downloads. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The media session's service runs in the foreground while a playback plays (PlaybackService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Downloads run in a foreground dataSync worker (DownloadWorker) with a progress notification, asked for at the
+         first download (Android 13+); the media notification is exempt and never asks. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Plebz: the guide's reminders to the minute on phones and tablets, and again after a reboot
+         (ProgramReminderAlarms). Android 13+ grants USE_EXACT_ALARM with the install, 12 and 12L SCHEDULE_EXACT_ALARM. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Android TV's Watch Next row (WatchNext): the TV provider takes this app's rows only with it on some boxes. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+    <!-- The audio output's settings (passthrough, the audio focus of playback) and moving the app's task to the front. -->
+    <!-- Plebz: hand a downloaded update to the system installer (the viewer confirms it), as Plebz 2.x. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <!-- No library brings media permissions: downloads go to the app's folders or a folder the user picked through the
+         system's picker. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
-    <!-- Plebz: choosing a local file (an M3U playlist, a backup) and a folder to
-         save a backup in, on boxes without the system's document picker. Asked
-         for only then, and only by the user's own action. Android 10 also needs
-         requestLegacyExternalStorage on the application for plain file paths. -->
+    <!-- Plebz: a TV's settings backup goes to its storage or a USB stick through the app's own file browser
+         (AndroidTvFiles), as in Plebz 2.x: all-files access from Android 11, asked for once; the storage permissions
+         before. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:node="replace" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:node="replace" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
-    <!-- Plebz: in_app_purchase (Supporter, off in this build) merges Play Billing in; the APK
-         takes neither its permission nor its query for the Play Store. -->
-    <uses-permission android:name="com.android.vending.BILLING" tools:node="remove" />
 
+    <!-- Plebz: reading the home rows (HomeRowsProvider): only apps signed with the app's own key. -->
+    <permission android:name="${applicationId}.permission.HOME_ROWS" android:protectionLevel="signature" />
 
+    <!-- One APK for phones, tablets, Android TV, Fire TV and Android Automotive (whose car service tells driving from
+         parked: CarRestrictionsMonitor, through the optional android.car library). -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
-    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <!-- Plebz: guide reminders to the minute on phones and tablets. Android 13+ grants
-         USE_EXACT_ALARM with the install; 12 and 12L grant SCHEDULE_EXACT_ALARM by default. -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-
     <uses-feature android:name="android.hardware.type.automotive" android:required="false" />
 
-    <!-- allowBackup="false": Android's Auto Backup and device transfer would carry the
-         preferences and the database — server tokens, tracker sessions, IPTV passwords and
-         the key that seals them — into the Google account's backup, unencrypted end to end
-         on a box without a screen lock. Moving to a new device goes through the app's own
-         password-protected backup (Alle Einstellungen → Sicherung) instead. -->
+    <!-- Package visibility (API 30+): whether a browser can open a link, and which player apps play
+         video (AndroidPlayerApps: a stream at an http(s) URL, a download's content:// URI). -->
+    <queries>
+        <!-- Plebz: whether the device lets the viewer choose a screensaver (AndroidSaver). -->
+        <intent>
+            <action android:name="android.settings.DREAM_SETTINGS" />
+        </intent>
+        <!-- Plebz: the system installer for a downloaded update (PlebzAndroidUpdates). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" android:mimeType="video/*" />
+        </intent>
+        <!-- The text-selection menu's Process Text apps. -->
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
+    <!-- Icons are generated by tools/brand/generate.sh; the TV banner (drawable-*dpi/banner.png) is committed as is. -->
+    <!-- Plebz: allowBackup="false", as Plebz 2.x: Android's Auto Backup and device transfer would carry server
+         addresses, history, the IPTV cache (stream addresses, some with tokens in them) and profile PIN hashes to
+         Google. The full backup (Settings > Backup) is the way to move a setup, sealed under the user's password.
+         The rules below stay as a second line. Pinned by PlebzManifestTest. -->
     <application
-        android:label="Plebz"
-        android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:banner="@drawable/tv_banner"
-        android:appCategory="video"
-        android:largeHeap="true"
-        android:networkSecurityConfig="@xml/network_security_config"
-        android:usesCleartextTraffic="true"
+        android:name=".PlezyApplication"
         android:allowBackup="false"
-        android:requestLegacyExternalStorage="true">
-        <!-- Driver-distraction state on Android Automotive OS. Optional: the platform library is
-             absent on every other form factor, and CarRestrictionsMonitor falls back silently. -->
+        android:requestLegacyExternalStorage="true"
+        android:banner="@drawable/banner"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:appCategory="video"
+        android:icon="@mipmap/ic_launcher"
+        android:label="${appLabel}"
+        android:largeHeap="true"
+        android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Plezy">
         <uses-library android:name="android.car" android:required="false" />
-        <!-- The activity itself has no launcher entry: the launcher components are the aliases
-             below, so the app icon can be switched by enabling one alias and disabling the rest.
-             Deep links stay here so they resolve whichever alias is enabled.
-             turnScreenOn lets a plebz:// link sent during the screensaver (e.g. by a home
-             automation) wake the device; set at runtime it comes too late, as the activity
-             is already launched behind the screensaver. -->
+        <!-- One activity holds the whole app: configuration changes (rotation, folding, resizing, dark mode, entering and
+             leaving picture-in-picture) don't recreate it, and a launch while it runs brings it back as it was.
+             turnScreenOn lets a link that arrives during the screensaver wake the device; set at runtime it comes too
+             late, as the activity is already launched behind the screensaver. singleTop: a link while the app is on top
+             reaches the running activity (onNewIntent); no task affinity, so it never joins another app's task. The
+             activity has no launcher entry of its own: the launcher's are the aliases below, one enabled at a time, so
+             the app icon can change. Links stay here, so they open whichever alias is enabled. -->
         <activity
             android:name=".PlezyActivity"
             android:turnScreenOn="true"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
-            android:theme="@style/LaunchTheme"
+            android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
-            <meta-data
-              android:name="io.flutter.embedding.android.NormalTheme"
-              android:resource="@style/NormalTheme"
-              />
-            <meta-data
-                android:name="flutter_deeplinking_enabled"
-                android:value="false" />
-            <!-- The plebz:// links of upstream's grammar. DeepLinkPlugin forwards the URL unchanged;
-                 the grammar lives in lib/services/deep_links/deep_link.dart (the home-row tiles' hosts
-                 in lib/utils/home_link.dart). -->
+            <!-- Every plezy:// link, whatever its host (PlezyActivity hands it to the app). The test builds drop this
+                 filter (src/debug/AndroidManifest.xml). -->
             <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="plebz" android:host="open"/>
-                <data android:host="play"/>
-                <data android:host="live"/>
-                <data android:host="external-player"/>
-            </intent-filter>
-            <!-- Plebz: the links only a home-row tile or the screensaver opens (watchlist,
-                 sport, now, reminder). Not BROWSABLE: a web page cannot fire them, only an
-                 app's intent. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:scheme="plebz" android:host="watchlist"/>
-                <data android:host="sport"/>
-                <data android:host="now"/>
-                <data android:host="reminder"/>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Plebz: the fork's scheme (PlebzFork.LINK_SCHEME), from build.gradle.kts. -->
+                <data android:scheme="${linkScheme}" />
             </intent-filter>
         </activity>
-        <!-- Plebz Ambient: the screensaver Android lists under its screensaver settings. -->
-        <service
-            android:name="com.edde746.plezy.ambient.PlebzAmbientDream"
-            android:exported="true"
-            android:label="Plebz"
-            android:permission="android.permission.BIND_DREAM_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.dreams.DreamService"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-            </intent-filter>
-        </service>
-        <!-- The default icon. Keep this component name forever: it was the launcher activity before
-             app icons became switchable, so every existing home-screen shortcut, TV favourite and
-             recent task points at it. The meta-data repeats the activity's because FlutterActivity
-             reads it from the component that launched it. -->
+        <!-- The default icon's launcher entry. Its component name must never change: it has been the launcher's since the
+             first release, so home-screen shortcuts, TV favourites and recent tasks point at it, and a device keeps each
+             alias's enabled state across updates. -->
         <activity-alias
             android:name=".MainActivity"
             android:exported="true"
             android:targetActivity=".PlezyActivity">
-            <meta-data
-                android:name="io.flutter.embedding.android.NormalTheme"
-                android:resource="@style/NormalTheme" />
-            <meta-data
-                android:name="flutter_deeplinking_enabled"
-                android:value="false" />
             <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <!-- Plebz: no alternate icons. The .appicon.* aliases (AppIconChannel) stay out of the
-             APK on purpose; Plebz keeps its own logo. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="app.plebz.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_provider_paths" />
-        </provider>
-        <!-- Launcher shelf artwork. Not exported: readers reach it only through the
-             per-URI read grants issued to CATEGORY_HOME packages by WatchNextProvider. -->
-        <!-- Plebz: the home rows for a launcher signed with this app's key; signature permission only. -->
-        <provider
-            android:name=".homerows.HomeRowsProvider"
-            android:authorities="app.plebz.homerows"
+        <!-- The alternate app icons, disabled until chosen, which enables one and disables .MainActivity. Their names are
+             permanent: a device that chose one before an update keeps it enabled and .MainActivity disabled. Each has
+             its launcher icon (mipmap-anydpi-v26/ic_launcher_<id>.xml, mipmap-xxxhdpi before Android 8) and TV banner
+             (drawable-xhdpi/tv_banner_<id>.webp). -->
+        <activity-alias
+            android:name=".appicon.midnight"
+            android:enabled="false"
             android:exported="true"
-            android:readPermission="app.plebz.permission.HOME_ROWS"
-            android:writePermission="app.plebz.permission.HOME_ROWS" />
-        <provider
-            android:name=".watchnext.SystemShelfArtworkProvider"
-            android:authorities="app.plebz.systemshelf.artwork"
+            android:icon="@mipmap/ic_launcher_midnight"
+            android:banner="@drawable/tv_banner_midnight"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.ember"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ember"
+            android:banner="@drawable/tv_banner_ember"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.paper"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_paper"
+            android:banner="@drawable/tv_banner_paper"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.oled"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_oled"
+            android:banner="@drawable/tv_banner_oled"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.line"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_line"
+            android:banner="@drawable/tv_banner_line"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.ocean"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ocean"
+            android:banner="@drawable/tv_banner_ocean"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.ultraviolet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ultraviolet"
+            android:banner="@drawable/tv_banner_ultraviolet"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.matcha"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_matcha"
+            android:banner="@drawable/tv_banner_matcha"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.sunset"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sunset"
+            android:banner="@drawable/tv_banner_sunset"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.gold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold"
+            android:banner="@drawable/tv_banner_gold"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.titanium"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_titanium"
+            android:banner="@drawable/tv_banner_titanium"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.glass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_glass"
+            android:banner="@drawable/tv_banner_glass"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.crt"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_crt"
+            android:banner="@drawable/tv_banner_crt"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.vhs"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_vhs"
+            android:banner="@drawable/tv_banner_vhs"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.synthwave"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_synthwave"
+            android:banner="@drawable/tv_banner_synthwave"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.pixel"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pixel"
+            android:banner="@drawable/tv_banner_pixel"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.neon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_neon"
+            android:banner="@drawable/tv_banner_neon"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.sticker"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sticker"
+            android:banner="@drawable/tv_banner_sticker"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.ticket"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ticket"
+            android:banner="@drawable/tv_banner_ticket"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.pop"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pop"
+            android:banner="@drawable/tv_banner_pop"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.strata"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_strata"
+            android:banner="@drawable/tv_banner_strata"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.facet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_facet"
+            android:banner="@drawable/tv_banner_facet"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".appicon.tilde"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_tilde"
+            android:banner="@drawable/tv_banner_tilde"
+            android:targetActivity=".PlezyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Shows the playback's media notification, in the foreground while it plays. Media
+             controllers reach the session through the system, not this service. -->
+        <service
+            android:name=".media.PlaybackService"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:foregroundServiceType="mediaPlayback" />
+        <!-- The media notification's actions and its dismissal (PlaybackNotification). -->
+        <receiver
+            android:name=".media.MediaActionReceiver"
+            android:exported="false" />
+        <!-- WorkManager's foreground service, which the download worker runs in: a data transfer (DownloadWorker). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <!-- The download notification's Pause and Cancel actions (DownloadNotifications). -->
+        <receiver
+            android:name=".downloads.android.DownloadActionReceiver"
+            android:exported="false" />
+        <!-- Plebz: the guide's reminders as notifications (ProgramReminderAlarms). -->
         <receiver
             android:name=".ProgramReminderReceiver"
             android:exported="false">
@@ -181,80 +490,52 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- A download's file and its saved subtitles, read-only for the player app they are handed to
+             (AndroidPlayerApps). The release build's authority is com.edde746.plezy.fileprovider, as the earlier
+             releases'; the test builds (com.edde746.plezy.dev) get their own, so both install side by side. -->
+        <provider
+            android:name=".players.PlayerFiles"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_provider_paths" />
+        </provider>
+        <!-- The home screen's word that the user removed one of this app's Watch Next rows (WatchNext). Sent by the
+             system, so exported; its action is a protected broadcast, which only the system can send. -->
         <receiver
-            android:name=".watchnext.SystemShelfUpdateReceiver"
-            android:exported="false">
+            android:name=".watchnext.WatchNextRemovedReceiver"
+            android:exported="true">
             <intent-filter>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.media.tv.action.WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED" />
             </intent-filter>
         </receiver>
-        <!-- Setting this stops FlutterLoader from appending its half-of-RAM default after
-             PlezyActivity's shell args, where it would override the low-RAM cap. PlezyActivity
-             always passes the per-device value; this one applies only if another engine
-             initializes Flutter first. -->
-        <meta-data
-            android:name="io.flutter.embedding.android.OldGenHeapSize"
-            android:value="256" />
-        <!-- Don't delete the meta-data below.
-             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
+        <!-- The Watch Next posters the app downloaded (ShelfArtwork), read-only, to every app that may read the TV
+             provider's rows that carry their URIs: a launcher that isn't the home app (Projectivy) has no grant
+             to read them by. -->
+        <provider
+            android:name=".watchnext.ShelfArtworkProvider"
+            android:authorities="${applicationId}.systemshelf.artwork"
+            android:exported="true"
+            android:readPermission="com.android.providers.tv.permission.READ_EPG_DATA" />
+        <!-- Plebz: the screensaver Android lists under its own screensaver settings, where a device has them. Its name is
+             Plebz 2.x's: Android keeps the choice by it. -->
+        <service
+            android:name=".ambient.PlebzAmbientDream"
+            android:exported="true"
+            android:label="${appLabel}"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <!-- Plebz: the home rows for a launcher signed with the app's key (HomeRowsProvider). -->
+        <provider
+            android:name=".homerows.HomeRowsProvider"
+            android:authorities="${applicationId}.homerows"
+            android:exported="true"
+            android:permission="${applicationId}.permission.HOME_ROWS" />
     </application>
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
-
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
-    <queries>
-        <!-- Plebz: Play Billing's own query for its service stays out with its permission. -->
-        <intent tools:node="remove">
-            <action android:name="com.android.vending.billing.InAppBillingService.BIND" />
-        </intent>
-        <!-- Plebz: whether this box has the system's document picker, and whether it saves. -->
-        <intent>
-            <action android:name="android.intent.action.OPEN_DOCUMENT" />
-            <data android:mimeType="*/*" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.CREATE_DOCUMENT" />
-            <data android:mimeType="*/*" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.PROCESS_TEXT"/>
-            <data android:mimeType="text/plain"/>
-        </intent>
-        <!-- Required for url_launcher to open HTTPS URLs -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="https" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="http" />
-        </intent>
-        <!-- Plebz: which app installs an update, so it goes to the system's own installer. -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="application/vnd.android.package-archive" />
-        </intent>
-        <!-- Required to resolve external video player apps on Android 11+ -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="video/*" />
-        </intent>
-        <!-- Lets a catalog trailer reach the YouTube app rather than a
-             browser tab: on Android 11+ an app it cannot see is an app it
-             cannot hand the video to. -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="vnd.youtube" />
-        </intent>
-        <!-- Required to identify HOME launchers as shelf artwork consumers. -->
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
-    </queries>
 </manifest>

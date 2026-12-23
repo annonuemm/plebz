@@ -1,0 +1,91 @@
+package com.edde746.plezy.presentation.settings
+
+import com.edde746.plezy.backend.AudioQualityPreset
+import com.edde746.plezy.backend.TranscodeQualityPreset
+import com.edde746.plezy.presentation.player.localizedDecimal
+import com.edde746.plezy.settings.AppLocale
+import com.edde746.plezy.settings.PlayerSettingScope
+import com.edde746.plezy.settings.ThemeMode
+import com.edde746.plezy.strings.T
+
+// Labels the settings pages share.
+
+/** A theme's name: System, Light, …, Custom. */
+internal fun themeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> T.settings.systemTheme
+    ThemeMode.LIGHT -> T.settings.lightTheme
+    ThemeMode.DARK -> T.settings.darkTheme
+    ThemeMode.OLED -> T.settings.oledTheme
+    ThemeMode.EMBER -> T.settings.emberTheme
+    ThemeMode.GLACIER -> T.settings.glacierTheme
+    ThemeMode.FOREST -> T.settings.forestTheme
+    ThemeMode.PLUM -> T.settings.plumTheme
+    ThemeMode.PAPER -> T.settings.paperTheme
+    ThemeMode.CUSTOM -> T.themeEditor.custom
+    // Plebz: Clean Material 3 Expressive themes (legacy Glas aliases share their migrated label).
+    ThemeMode.GRAPHIT_BLAU, ThemeMode.GLAS_EISBLAU, ThemeMode.GLAS_GRAU -> T.plebzTheme.graphitBlau
+    ThemeMode.GRAPHIT_MINT, ThemeMode.GLAS_MINT -> T.plebzTheme.graphitMint
+    ThemeMode.GRAPHIT_BERNSTEIN -> T.plebzTheme.graphitBernstein
+    ThemeMode.GRAPHIT_KORALLE, ThemeMode.GLAS_ROT -> T.plebzTheme.graphitKoralle
+    ThemeMode.GRAPHIT_FLIEDER, ThemeMode.GLAS_FLIEDER, ThemeMode.GLAS_PLEBZ -> T.plebzTheme.graphitFlieder
+    ThemeMode.OLED_BLAU -> T.plebzTheme.oledBlau
+    ThemeMode.OLED_MINT -> T.plebzTheme.oledMint
+    ThemeMode.OLED_BERNSTEIN -> T.plebzTheme.oledBernstein
+    ThemeMode.OLED_KORALLE -> T.plebzTheme.oledKoralle
+    ThemeMode.OLED_FLIEDER -> T.plebzTheme.oledFlieder
+    // Plebz: Monochrom.
+    ThemeMode.MONO_AUTO -> T.plebzTheme.monoAuto
+    ThemeMode.MONO_LIGHT -> T.plebzTheme.monoLight
+    ThemeMode.MONO_DARK -> T.plebzTheme.monoDark
+    ThemeMode.MONO_OLED -> T.plebzTheme.monoOled
+}
+
+/**
+ * "Original", or "{height}p {Mbps} Mbps" with one decimal under 10 Mbps where it isn't whole, in the current language's
+ * notation.
+ */
+internal fun qualityLabel(preset: TranscodeQualityPreset): String {
+    if (preset.isOriginal) return T.videoControls.qualityOriginal
+    val kbps = checkNotNull(preset.videoBitrateKbps)
+    val bitrate = localizedDecimal(kbps / 1000.0, 0, if (kbps >= 10_000) 0 else 1, T.locale)
+    return T.videoControls.qualityPresetLabel(preset.resolutionHeight?.toString().orEmpty(), bitrate)
+}
+
+/** "Original", or "{kbps} kbps". */
+internal fun musicQualityLabel(preset: AudioQualityPreset): String =
+    if (preset.isOriginal) T.videoControls.qualityOriginal else T.player.info.kilobitsPerSecond(preset.bitrateKbps.toString())
+
+internal fun scopeLabel(scope: PlayerSettingScope): String = when (scope) {
+    PlayerSettingScope.OFF -> T.settings.playerScopeOff
+    PlayerSettingScope.GLOBAL -> T.settings.playerScopeGlobal
+    PlayerSettingScope.LIBRARY -> T.settings.playerScopeLibrary
+    PlayerSettingScope.TITLE -> T.settings.playerScopeTitle
+}
+
+/** The interface languages in the order the language dialog lists them (the locales' order, English first), each named in itself. */
+internal val LANGUAGE_CHOICES: List<Pair<AppLocale, String>> = listOf(
+    AppLocale.EN to "English",
+    AppLocale.AZ to "Azərbaycanca",
+    AppLocale.BG to "Български",
+    AppLocale.CS to "Čeština",
+    AppLocale.DA to "Dansk",
+    AppLocale.DE to "Deutsch",
+    AppLocale.ES to "Español",
+    AppLocale.FR to "Français",
+    AppLocale.HU to "Magyar",
+    AppLocale.IT to "Italiano",
+    AppLocale.JA to "日本語",
+    AppLocale.KK to "Қазақша",
+    AppLocale.KO to "한국어",
+    AppLocale.NB to "Norsk bokmål",
+    AppLocale.NL to "Nederlands",
+    AppLocale.PL to "Polski",
+    AppLocale.PT to "Português (Brasil)",
+    AppLocale.PT_PT to "Português (Portugal)",
+    AppLocale.RU to "Русский",
+    AppLocale.SV to "Svenska",
+    AppLocale.TR to "Türkçe",
+    AppLocale.UZ to "Oʻzbekcha",
+    AppLocale.ZH to "简体中文",
+    AppLocale.ZH_HANT to "繁體中文",
+)

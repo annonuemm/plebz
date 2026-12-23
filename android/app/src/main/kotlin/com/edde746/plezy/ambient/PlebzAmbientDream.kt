@@ -1,57 +1,71 @@
 package com.edde746.plezy.ambient
 
-import android.os.Handler
-import android.os.Looper
+import android.content.Intent
+import android.net.Uri
 import android.service.dreams.DreamService
 import android.view.KeyEvent
+import com.edde746.plezy.PlebzArrivalPicture
+import com.edde746.plezy.PlezyActivity
+import com.edde746.plezy.PlezyApplication
+import com.edde746.plezy.saver.SaverOptions
+import com.edde746.plezy.saver.SaverStage
+import com.edde746.plezy.strings.InterfaceLocale
 
 /**
- * Plebz Ambient in Android's screensaver slot, where the device lets the viewer choose it (Plebz).
- * The stage ([AmbientStage]) draws; this only hosts it.
+ * Plebz: the screensaver in Android's own place for one, where the device lets the viewer choose it. It reads what the
+ * app last wrote, so it also comes while the app is not running.
+ *
+ * Keep this name and package: Android stores the chosen screensaver by them, and they are Plebz 2.x's, so the choice
+ * survives the move to this app.
  */
-class PlebzAmbientDream : DreamService(), AmbientStage.Host {
-  private companion object {
-    const val RESUME_DELAY_MS = 700L
-  }
+class PlebzAmbientDream : DreamService(), SaverStage.Host {
+    private var stage: SaverStage? = null
 
-  private val main = Handler(Looper.getMainLooper())
-  private var stage: AmbientStage? = null
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = true
+        isFullscreen = true
+        isScreenBright = true
+        val options = SaverOptions.read(this)
+        if (app()?.runningApp == null) options.language?.let(InterfaceLocale::show)
+        stage = SaverStage(this, options, this).also(::setContentView)
+    }
 
-  override fun onAttachedToWindow() {
-    super.onAttachedToWindow()
-    isInteractive = true
-    isFullscreen = true
-    isScreenBright = true
-    val next = AmbientStage(this, this)
-    stage = next
-    setContentView(next.view)
-  }
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        stage?.start(app()?.runningApp?.saverPaused(), null)
+        stage?.requestFocus()
+    }
 
-  override fun onDreamingStarted() {
-    super.onDreamingStarted()
-    stage?.start()
-  }
+    override fun onDreamingStopped() {
+        stage?.stop()
+        super.onDreamingStopped()
+    }
 
-  override fun onDreamingStopped() {
-    stage?.stop()
-    super.onDreamingStopped()
-  }
+    override fun onDetachedFromWindow() {
+        stage?.stop()
+        super.onDetachedFromWindow()
+    }
 
-  override fun onDetachedFromWindow() {
-    stage?.stop()
-    super.onDetachedFromWindow()
-  }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = stage?.onKey(event) == true || super.dispatchKeyEvent(event)
 
-  override fun dispatchKeyEvent(event: KeyEvent): Boolean = stage?.onKey(event) == true || super.dispatchKeyEvent(event)
+    override fun open(link: String, picture: String?) = startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(this, PlezyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply {
+            picture?.let { putExtra(PlebzArrivalPicture.EXTRA, PlebzArrivalPicture.address(this@PlebzAmbientDream, it)) }
+        },
+    )
 
-  override fun close() = finish()
+    /** The app takes the play only once its screen is back in front. */
+    override fun resume() {
+        val app = app()?.runningApp ?: return
+        window?.decorView?.postDelayed({ app.saverResume() }, 700)
+    }
 
-  override fun setBright(bright: Boolean) {
-    isScreenBright = bright
-  }
+    override fun ended() = finish()
 
-  // The app takes the play only once its screen is back in front.
-  override fun resume() {
-    main.postDelayed({ AmbientPlugin.requestResume() }, RESUME_DELAY_MS)
-  }
+    override fun setBright(bright: Boolean) {
+        isScreenBright = bright
+    }
+
+    private fun app(): PlezyApplication? = application as? PlezyApplication
 }

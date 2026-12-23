@@ -1,0 +1,363 @@
+package com.edde746.plezy.ui.player
+
+import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
+import com.edde746.plezy.ui.components.appArea
+import com.edde746.plezy.ui.components.beyond
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateMeasurement
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.drawscope.clipPath
+import com.edde746.plezy.ui.theme.drawPlebzGround
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.zIndex
+import com.edde746.plezy.app.AppSession
+import com.edde746.plezy.ui.app.LocalPlezyPlatform
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/**
+ * Plebz: where the TV guide's preview box sits (in the root's coordinates), and whether the guide previews at all
+ * ([AppSession.guidePreview]). The guide's box reports itself here ([Modifier.plebzPreviewBox]); the video plane
+ * ([PlebzVideoPlane]) draws the preview's picture there.
+ */
+@Stable
+class VideoPlaneSlot(internal val enabled: Boolean, private val attachHost: () -> () -> Unit) {
+    internal var bounds by mutableStateOf<Rect?>(null)
+
+    // The box's and the plane's own coordinates, read live while placing the picture; and the picture's relayout, run
+    // as the box is placed, so the picture moves in the same frame as the box (a guide that shifts its layout).
+    internal var boxCoordinates: LayoutCoordinates? = null
+    internal var planeCoordinates: LayoutCoordinates? = null
+    internal var follow: (() -> Unit)? = null
+
+    /**
+     * Whether the TV column is open over the page. The preview's surface would punch through it (it is drawn over the
+     * screens), so the plane steps under the page while it is: the picture hides behind the dimmed page, playing on.
+     */
+    var covered by mutableStateOf(false)
+
+    /** Plebz: whether Live TV's group column lies over the page (on the reduced tier, [covered]'s rule). */
+    var coveredByGroups by mutableStateOf(false)
+
+    /**
+     * How many preview boxes are on screen. None while the preview still plays (the moment it waits before stopping,
+     * after the guide was left): the picture then has no box to sit in, and stepping over the screens it would cover
+     * the page that came instead.
+     */
+    internal var boxes by mutableIntStateOf(0)
+
+    /**
+     * Plebz: the picture glides between the box and full screen. The guide stays drawn under it meanwhile, and the
+     * player's controls wait for it to end (PlayerRoute), so nothing heavy is built while it moves.
+     */
+    var gliding by mutableStateOf(false)
+        internal set
+
+    internal fun attach(): () -> Unit {
+        val detach = attachHost()
+        boxes++
+        return {
+            boxes--
+            detach()
+        }
+    }
+}
+
+/**
+ * Plebz: whether the plane goes over the screens: only while it previews in a box on screen that the TV column doesn't
+ * cover. Else it lies under them (full screen: the player draws no ground; otherwise the page hides it).
+ */
+internal fun planeOverScreens(previewing: Boolean, covered: Boolean, boxes: Int, gliding: Boolean = false): Boolean =
+    !covered && (previewing && boxes > 0 || gliding)
+
+/**
+ * Plebz: mpv's subtitle and OSD plane is switched off ([PlebzVideoPlane] provides true while the picture sits in the
+ * guide's box or glides). That plane posts a picture with every video frame, empty or not, and on a 4K box each one made
+ * the system compose the whole screen on the GPU, the app's own frames waiting behind it (audit 2026-12-18).
+ */
+val LocalPlebzSubtitlePlaneOff = compositionLocalOf { false }
+
+/**
+ * Plebz: the picture sits in the guide's preview box ([PlebzVideoPlane] provides true while it previews): the video
+ * surface then leaves the window as it is. As the full player's, a phone's surface turned the window to landscape and hid
+ * the system bars, which took the guide's preview band away and put the preview on the whole screen at the first tap
+ * (the user's report 2026-12-20).
+ */
+val LocalPlebzPreviewSurface = compositionLocalOf { false }
+
+val LocalVideoPlaneSlot = staticCompositionLocalOf<VideoPlaneSlot?> { null }
+
+/**
+ * Plebz: the guide's preview box: reports where it is to the video plane and keeps the preview alive while it shows
+ * ([AppSession.attachPreviewHost]).
+ */
+@Composable
+fun Modifier.plebzPreviewBox(): Modifier {
+    val slot = LocalVideoPlaneSlot.current?.takeIf { it.enabled } ?: return this
+    DisposableEffect(slot) {
+        val detach = slot.attach()
+        onDispose(detach)
+    }
+    return onPlaced {
+        slot.boxCoordinates = it
+        slot.follow?.invoke()
+    }.onGloballyPositioned { slot.bounds = it.boundsInRoot() }
+}
+
+/**
+ * Plebz: the app's one video plane, as TiviMate's and Plebz 2.x's: the playback the guide started ([ActivePlayback.onPlane])
+ * draws here, in the guide's preview box while it previews and over the whole screen under the player's controls once
+ * the player shows. The picture grows out of the box and back into it; the surface and the playback stay the same, so
+ * nothing reopens. Over the screens while it previews (a surface punches through what is drawn before it), under them
+ * (the player's route draws no ground) in full screen.
+ */
+@Composable
+internal fun PlebzVideoPlane(app: AppSession, slot: VideoPlaneSlot, modifier: Modifier = Modifier) {
+    val active by app.player.collectAsState()
+    val previewing by app.previewing.collectAsState()
+    val playback = active?.takeIf { it.onPlane } ?: return
+    val platform = LocalPlezyPlatform.current
+    // A new playback's surface view is created inside the plane's last layout; Android makes its surface only as the
+    // view is laid out again, which nothing else asks for while the guide rests (the next channel's preview stayed
+    // black, its copies tried one by one, until the guide's layout moved). Lay the picture out again over the next frames.
+    LaunchedEffect(playback) {
+        repeat(SURFACE_RELAYOUTS) {
+            withFrameNanos { }
+            slot.follow?.invoke()
+        }
+    }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val full = Rect(origin, size.toSize())
+    val currentPreviewing by rememberUpdatedState(previewing)
+    val target = if (previewing) slot.bounds ?: full else full
+    // Only the move between the box and full screen glides; while it stays in the box the picture follows the box at
+    // once, else a guide whose layout shifts (its group column opening) leaves the picture trailing and the hole it
+    // punches showing what lies beneath.
+    val plane = remember { Animatable(target, Rect.VectorConverter) }
+    var wasPreviewing by remember { mutableStateOf(previewing) }
+    var glideEnds by remember { mutableStateOf<TimeMark?>(null) }
+    var gliding by remember { mutableStateOf(false) }
+    // The glide counts from the frame previewing changes, before its animation has started.
+    val glidingNow = gliding || previewing != wasPreviewing
+    SideEffect { slot.gliding = glidingNow }
+    LaunchedEffect(target, previewing) {
+        if (previewing != wasPreviewing) {
+            wasPreviewing = previewing
+            glideEnds = TimeSource.Monotonic.markNow() + PLANE_MILLIS.milliseconds
+        }
+        val left = glideEnds?.let { -it.elapsedNow().inWholeMilliseconds } ?: 0L
+        if (left > 0) {
+            gliding = true
+            try {
+                plane.animateTo(target, tween(left.toInt()))
+            } finally {
+                gliding = false
+            }
+        } else {
+            plane.snapTo(target)
+        }
+    }
+    // Where the picture goes, in the plane's coordinates: the glide's rectangle while it glides; else the preview box
+    // as it is placed now, or the whole plane.
+    fun place(planeSize: IntSize): Rect {
+        val planeCoordinates = slot.planeCoordinates
+        if (gliding) return plane.value.translate(-(planeCoordinates?.positionInRoot() ?: origin))
+        val box = slot.boxCoordinates?.takeIf { it.isAttached }
+        if (currentPreviewing && box != null && planeCoordinates != null && planeCoordinates.isAttached) {
+            return planeCoordinates.localBoundingBoxOf(box, clipBounds = false)
+        }
+        return Rect(Offset.Zero, planeSize.toSize())
+    }
+    // The picture's own size: the whole plane, but in the box's shape while it previews or glides where the box's
+    // shape is not the plane's (a phone held upright: a 16:9 box in a tall window). Shrunk from the tall plane, mpv's
+    // letterboxed picture came out a squashed strip (the user's report 2026-12-20). On a TV both are 16:9: unchanged.
+    fun pictureSize(planeSize: IntSize): IntSize {
+        val box = slot.boxCoordinates?.takeIf { it.isAttached }?.size
+        if (!(currentPreviewing || gliding) || box == null || box.width <= 0 || box.height <= 0) return planeSize
+        if (planeSize.width <= 0 || planeSize.height <= 0) return planeSize
+        val boxShape = box.width.toFloat() / box.height
+        val planeShape = planeSize.width.toFloat() / planeSize.height
+        if (kotlin.math.abs(boxShape - planeShape) < 0.02f) return planeSize
+        return if (boxShape > planeShape) {
+            IntSize(planeSize.width, kotlin.math.round(planeSize.width / boxShape).toInt())
+        } else {
+            IntSize(kotlin.math.round(planeSize.height * boxShape).toInt(), planeSize.height)
+        }
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            // Plebz: in full screen out to the display's edges, as the player's own video: the app's place keeps clear
+            // of a phone's cutout and bars, and the picture sat off centre in what was left (the user's report
+            // 2026-12-20). In the box the plane keeps the page's place, so its ground lines up with the page's.
+            .then(if (previewing) Modifier else Modifier.beyond(androidx.compose.foundation.layout.WindowInsets.appArea))
+            .zIndex(if (planeOverScreens(previewing, slot.covered || slot.coveredByGroups, slot.boxes, glidingNow)) 1f else -1f)
+            .onPlaced {
+                // The picture is measured before the plane is first placed (no plane coordinates yet: the whole
+                // plane), so a new plane lays the picture out again once it knows where it is.
+                if (slot.planeCoordinates !== it) {
+                    slot.planeCoordinates = it
+                    slot.follow?.invoke()
+                }
+            }
+            .onGloballyPositioned {
+                origin = it.positionInRoot()
+                size = it.size
+            },
+    ) {
+        // The preview's picture with slightly rounded corners (the user's call 2026-12-17): the page's ground drawn over
+        // its corners (a surface view can't be clipped), squaring off as the picture grows to full screen. The ground is
+        // the screen's own, light and grain included, drawn at the plane's size so it lines up with the page's
+        // (a flat colour showed as square patches over the grained ground, the user's report 2026-12-19).
+        val corner by androidx.compose.animation.core.animateDpAsState(
+            if (previewing) PREVIEW_CORNER else 0.dp,
+            tween(PLANE_MILLIS),
+            label = "planeCorner",
+        )
+        val ground = com.edde746.plezy.ui.theme.LocalPlezyColors.current.background
+        val groundPicture = com.edde746.plezy.ui.theme.LocalPlebzGround.current
+        val scale = remember { PlaneScale() }
+        Box(Modifier.then(PlaneFollowElement(slot, ::place, ::pictureSize, scale))) {
+            CompositionLocalProvider(LocalPlebzSubtitlePlaneOff provides (previewing || glidingNow), LocalPlebzPreviewSurface provides previewing) {
+                // Plebz: where the box's shape is not the window's (a phone upright), the picture's surface changes size
+                // between the box and full screen, and mpv kept drawing at the old size after the turn back (a black
+                // strip, the picture off to one side): a surface of its own for each. On a TV both are 16:9 and it stays.
+                val window by com.edde746.plezy.ui.adaptive.LocalWindowSize.current
+                val shapesDiffer = window.height.value > 0f && kotlin.math.abs(window.width / window.height - 16f / 9f) > 0.05f
+                key(playback, if (shapesDiffer) previewing else null) { platform.VideoSurface(playback.engine, Modifier.fillMaxSize()) }
+            }
+        }
+        // Over the picture, in the plane's own coordinates (not shrunk with it), where the picture lies now.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val radius = corner.toPx()
+            if (radius <= 0f) return@Canvas
+            val picture = place(IntSize(kotlin.math.round(this.size.width).toInt(), kotlin.math.round(this.size.height).toInt()))
+            val mask = androidx.compose.ui.graphics.Path().apply {
+                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                addRect(picture)
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(picture, androidx.compose.ui.geometry.CornerRadius(radius)))
+            }
+            clipPath(mask) { drawPlebzGround(ground, groundPicture) }
+        }
+    }
+}
+
+private const val PLANE_MILLIS = 280
+
+/** Plebz: the preview picture's corner radius in the guide. */
+private val PREVIEW_CORNER = 12.dp
+
+/** Frames after a new playback over which the picture is laid out again, so its surface view gets its surface. */
+private const val SURFACE_RELAYOUTS = 3
+
+/** Plebz: how far the picture is shrunk on each axis, for the corner mask drawn inside it. */
+@Stable
+private class PlaneScale {
+    var x by androidx.compose.runtime.mutableFloatStateOf(1f)
+    var y by androidx.compose.runtime.mutableFloatStateOf(1f)
+}
+
+/**
+ * Plebz: places the picture at [PlebzVideoPlane]'s rectangle, laid out again whenever the preview box is placed. The
+ * picture keeps the plane's full size and is shrunk and moved by its layer, as Plebz 2.x's plane: its surface never
+ * changes size, so mpv never renders anew for the box or the glide (resized, the surface showed its old picture
+ * unscaled, cut to the new rectangle, until mpv caught up), and the display shrinks it.
+ */
+private data class PlaneFollowElement(
+    val slot: VideoPlaneSlot,
+    val rect: (IntSize) -> Rect,
+    val pictureSize: (IntSize) -> IntSize,
+    val scale: PlaneScale,
+) : ModifierNodeElement<PlaneFollowNode>() {
+    override fun create() = PlaneFollowNode(slot, rect, pictureSize, scale)
+
+    override fun update(node: PlaneFollowNode) {
+        if (node.slot !== slot) {
+            node.onDetach()
+            node.slot = slot
+            node.onAttach()
+        }
+        node.rect = rect
+        node.pictureSize = pictureSize
+        node.scale = scale
+        node.invalidateMeasurement()
+    }
+}
+
+private class PlaneFollowNode(
+    var slot: VideoPlaneSlot,
+    var rect: (IntSize) -> Rect,
+    var pictureSize: (IntSize) -> IntSize,
+    var scale: PlaneScale,
+) : Modifier.Node(), LayoutModifierNode {
+    private val follow: () -> Unit = { if (isAttached) invalidateMeasurement() }
+
+    override fun onAttach() {
+        slot.follow = follow
+    }
+
+    // A plane leaving after the next one came (one playback to the next) leaves the new one's relayout in place.
+    override fun onDetach() {
+        if (slot.follow === follow) slot.follow = null
+    }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val planeSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        val at = rect(planeSize)
+        val shape = pictureSize(planeSize)
+        val width = shape.width.coerceAtLeast(1)
+        val height = shape.height.coerceAtLeast(1)
+        val picture = measurable.measure(Constraints.fixed(width, height))
+        val scaleX = at.width / width
+        val scaleY = at.height / height
+        scale.x = scaleX
+        scale.y = scaleY
+        return layout(planeSize.width, planeSize.height) {
+            picture.placeWithLayer(0, 0) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                this.scaleX = scaleX
+                this.scaleY = scaleY
+                translationX = at.left
+                translationY = at.top
+            }
+        }
+    }
+}

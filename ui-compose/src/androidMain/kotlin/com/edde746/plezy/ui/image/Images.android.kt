@@ -21,7 +21,10 @@ internal actual fun ImageBitmap.toCoilBitmap(): Bitmap {
 }
 
 // Coil's own: Android's ImageDecoder (BitmapFactory before API 29) shrinks a JPEG in the codec and the rest bilinearly.
-internal actual fun ComponentRegistry.Builder.addDecoders() = Unit
+// Plebz: those drop pixels where the image is much larger than its place; PlebzShrinkingDecoder takes these.
+internal actual fun ComponentRegistry.Builder.addDecoders() {
+    add(PlebzShrinkingDecoder.Factory())
+}
 
 // Software bitmaps on the reduced tier: a weak GPU's first draw of a new hardware bitmap costs more than its upload.
 internal actual fun ImageLoader.Builder.tierBitmaps(reduced: Boolean): ImageLoader.Builder = if (reduced) allowHardware(false) else this

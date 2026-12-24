@@ -227,8 +227,9 @@ class Artwork private constructor(val path: String, val kind: ImageKind, private
     /** The URL for a [width]×[height] slot in logical pixels on [display] ([ArtworkDisplay.pixels], [sizedImageUrl]). */
     fun url(width: Double, height: Double, display: ArtworkDisplay): String =
         if (backend == null) {
-            // Plebz: a Wikimedia thumbnail (a channel's logo) at a width Wikimedia still renders (Plebz 2.x).
-            servableLogoAddress(path, pixels = display.pixels(kind, width, height).width.toDouble())
+            // Plebz: a Wikimedia thumbnail (a channel's logo) at a width Wikimedia still renders (Plebz 2.x), a picture
+            // of TMDB's at the width that fits.
+            servableLogoAddress(tmdbAddress(path, width, height, display), pixels = display.pixels(kind, width, height).width.toDouble())
         } else {
             sizedImageUrl(backend, path, kind, display.pixels(kind, width, height))
         }
@@ -273,4 +274,31 @@ fun servableLogoAddress(logo: String, pixels: Double): String {
     val drawing = ".svg." in name.lowercase()
     val width = if (!drawing && fitting > asked) WIKIMEDIA_WIDTHS.lastOrNull { it <= asked } ?: WIKIMEDIA_WIDTHS.first() else fitting
     return if (width == asked) logo else "${match.groupValues[1]}${width}px-$name"
+}
+
+private val TMDB_PICTURE = Regex("""^(https?://image\.tmdb\.org/t/p/)(original|w\d+)(/[^/?#]+\.(?:jpe?g|png|webp))$""", RegexOption.IGNORE_CASE)
+
+/** Plebz: widths TMDB's image server renders any of its pictures at, below the original. */
+private val TMDB_WIDTHS = intArrayOf(92, 154, 185, 300, 342, 500, 780, 1280, 1920)
+
+/**
+ * Plebz: [address], where it is one of TMDB's pictures, at the narrowest width that covers a [width] × [height] slot
+ * (logical pixels) on [display]; never wider than it asks for itself. Plex's own lists (Explore, the watchlist) name the
+ * originals, 2000 × 3000 for a cover drawn at 260 × 390. A slot wider than tall counts as a 16:9 picture's, cropped to
+ * it; one taller than wide as a poster's. A slot without bounds leaves the address as it is.
+ */
+fun tmdbAddress(address: String, width: Double, height: Double, display: ArtworkDisplay): String {
+    val (base, size, file) = TMDB_PICTURE.find(address)?.destructured ?: return address
+    val wide = !height.isFinite() || width > height
+    val slot = when {
+        !width.isFinite() && !height.isFinite() -> return address
+        !wide -> width
+        !width.isFinite() -> height * (16.0 / 9.0)
+        !height.isFinite() -> width
+        else -> max(width, height * (16.0 / 9.0))
+    }
+    val pixels = slot * display.fetchRatio(if (wide) ImageKind.ART else ImageKind.POSTER)
+    val asked = if (size.startsWith("w")) size.drop(1).toIntOrNull() ?: return address else Int.MAX_VALUE
+    val fitting = TMDB_WIDTHS.firstOrNull { it >= pixels - 1e-6 } ?: Int.MAX_VALUE
+    return if (fitting >= asked) address else "${base}w$fitting$file"
 }

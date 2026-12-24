@@ -98,7 +98,8 @@ fun plebzGreyFilter(): androidx.compose.ui.graphics.ColorFilter? {
     }
 }
 
-private val PlebzGreyFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+// Made at its first use: before the platform's graphics are up (a test without a screen) it would take this whole file down.
+private val PlebzGreyFilter by lazy { androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }) }
 
 /** Plebz: how much colour a poster beside the focused one keeps under "Bilder in Graustufen". */
 const val PLEBZ_NEIGHBOUR_COLOUR = 0.3f

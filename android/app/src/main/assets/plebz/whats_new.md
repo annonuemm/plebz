@@ -13,6 +13,17 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.1.0 (Build 1006)
+
+**Frohe Weihnachten und einen guten Rutsch ins neue Jahr!**
+
+### Erkunden am Fernseher
+- Genres, Auszeichnungen und Jahrzehnte zeigen jetzt Szenen aus großen Klassikern. Beim nächsten Besuch sind es meist andere.
+
+### Bilder
+- Cover, Szenenbilder, Schauspielerfotos und Logos sehen sauberer aus und nicht mehr so pixelig.
+- Bilder, die nur halb geladen wurden, holt Plebz jetzt von selbst neu.
+
 ## 2.0.2 (Build 1003)
 
 ### Cover am Fernseher

@@ -59,6 +59,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.TimeMark
 import okio.Path.Companion.toOkioPath
+import coil3.request.ErrorResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * The app's [ImageLoader], caching as [ArtworkCache] says: a web image downloads through [http] (`AppGraph.http`: its
@@ -85,6 +89,7 @@ internal fun artworkImageLoader(
         networkClient = { LimitedNetworkClient(http.asNetworkClient(), ArtworkCache.downloadConcurrency(lean)) },
         cacheStrategy = { SuccessOnlyCacheStrategy },
     )
+    var disk: DiskCache? = null
     return ImageLoader.Builder(context)
         .components {
             add(SizedArtworkMapper)
@@ -97,19 +102,34 @@ internal fun artworkImageLoader(
         .memoryCache {
             CountedMemoryCache(MemoryCache.Builder().maxSizeBytes(memory.bytes).build(), memory.images).also { ImageMemory.cache = it }
         }
-        .diskCache { openArtworkDiskCache(directory) }
+        .diskCache { openArtworkDiskCache(directory).also { disk = it } }
         .crossfade(true)
         .interceptorCoroutineContext(Dispatchers.Default)
         .apply { if (reduced) decoderCoroutineContext(reducedDecoding) }
         .tierBitmaps(reduced)
-        .eventListener(
-            object : EventListener() {
-                override fun onSuccess(request: ImageRequest, result: SuccessResult) {
-                    result.memoryCacheKey?.let { LoadedImageKeys.put(request.data, request.transformations, it) }
-                }
-            },
-        )
+        .eventListenerFactory { ArtworkListener { disk } }
         .build()
+}
+
+/** One request's events: keeps a loaded image's memory cache key, and lets go of a file that cannot be drawn. */
+private class ArtworkListener(private val disk: () -> DiskCache?) : EventListener() {
+    private var address: Uri? = null
+
+    override fun mapEnd(request: ImageRequest, output: Any) {
+        address = output as? Uri
+    }
+
+    override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+        result.memoryCacheKey?.let { LoadedImageKeys.put(request.data, request.transformations, it) }
+    }
+
+    // Plebz: a damaged file in the disk cache would fail again at every request until it expires; without it the next
+    // request downloads the image anew.
+    override fun onError(request: ImageRequest, result: ErrorResult) {
+        val key = address?.takeIf { it.isWeb }?.let { ArtworkCache.key(it.toString()) } ?: return
+        val cache = disk() ?: return
+        CoroutineScope(Dispatchers.IO).launch { runCatching { cache.remove(key) } }
+    }
 }
 
 /**
@@ -302,7 +322,7 @@ internal class LimitedNetworkClient(
                 val transfer = async {
                     delegate.executeRequest(request.withHostAgent()) { response ->
                         progress.set(time.markNow())
-                        block(response.copy(body = response.body?.let { ProgressBody(it) { progress.set(time.markNow()) } }))
+                        block(response.copy(body = response.body?.let { ProgressBody(it, response.bodyLength) { progress.set(time.markNow()) } }))
                     }
                 }
                 val watch = launch {
@@ -329,37 +349,66 @@ internal class LimitedNetworkClient(
 /** An artwork transfer from [url] made no progress for [stall]; its message names the URL without its credentials. */
 internal class StalledTransferException(url: String, stall: Duration) : IOException("no progress for $stall: ${UrlTokens.redact(url)}")
 
-/** [delegate], calling [onProgress] whenever its bytes arrive. */
-private class ProgressBody(private val delegate: NetworkResponseBody, private val onProgress: () -> Unit) : NetworkResponseBody {
+/** Plebz: a transfer that ended [missing] bytes short of what its server announced. */
+internal class TruncatedTransferException(missing: Long) : IOException("$missing bytes missing")
+
+/** The bytes the server announced for the body as it arrives here; null where it named none, or packed them. */
+private val NetworkResponse.bodyLength: Long?
+    get() = if (headers["Content-Encoding"].let { it == null || it == "identity" }) headers["Content-Length"]?.toLongOrNull() else null
+
+/**
+ * [delegate], calling [onProgress] whenever its bytes arrive. Plebz: a body that ends early (the request cancelled as
+ * its screen closed, the connection cut) fails instead of ending as if whole, or half a picture is kept in the disk
+ * cache and missing on screen for two weeks. [length]: the bytes expected, where known.
+ */
+private class ProgressBody(
+    private val delegate: NetworkResponseBody,
+    private val length: Long?,
+    private val onProgress: () -> Unit,
+) : NetworkResponseBody {
+    private var received = 0L
+
+    private fun arrived(bytes: Long) {
+        received += bytes
+        onProgress()
+    }
+
+    private suspend fun checkWhole() {
+        currentCoroutineContext().ensureActive()
+        if (length != null && received < length) throw TruncatedTransferException(length - received)
+    }
+
     override suspend fun writeTo(sink: BufferedSink) {
-        val counted = ProgressSink(sink, onProgress).buffer()
+        val counted = ProgressSink(sink, ::arrived).buffer()
         delegate.writeTo(counted)
         // Into [sink], which stays open: its owner closes it.
         counted.emit()
+        checkWhole()
     }
 
     override suspend fun writeTo(fileSystem: FileSystem, path: Path) {
         val counted = object : ForwardingFileSystem(fileSystem) {
-            override fun sink(file: Path, mustCreate: Boolean): Sink = ProgressSink(super.sink(file, mustCreate), onProgress)
+            override fun sink(file: Path, mustCreate: Boolean): Sink = ProgressSink(super.sink(file, mustCreate), ::arrived)
 
-            override fun appendingSink(file: Path, mustExist: Boolean): Sink = ProgressSink(super.appendingSink(file, mustExist), onProgress)
+            override fun appendingSink(file: Path, mustExist: Boolean): Sink = ProgressSink(super.appendingSink(file, mustExist), ::arrived)
         }
         delegate.writeTo(counted, path)
+        checkWhole()
     }
 
     override fun close() = delegate.close()
 }
 
-private class ProgressSink(delegate: Sink, private val onProgress: () -> Unit) : ForwardingSink(delegate) {
+private class ProgressSink(delegate: Sink, private val onProgress: (Long) -> Unit) : ForwardingSink(delegate) {
     override fun write(source: Buffer, byteCount: Long) {
         super.write(source, byteCount)
-        onProgress()
+        onProgress(byteCount)
     }
 }
 
-/** A web image's memory cache key: [ArtworkCache.key]. */
+/** A web image's memory cache key: [ArtworkCache.key]; Plebz: and about how large it is drawn ([plebzSizeStep]). */
 private object ArtworkKeyer : Keyer<Uri> {
-    override fun key(data: Uri, options: Options): String? = if (data.isWeb) ArtworkCache.key(data.toString()) else null
+    override fun key(data: Uri, options: Options): String? = if (data.isWeb) ArtworkCache.key(data.toString()) + plebzSizeStep(options) else null
 }
 
 /** [network]'s fetcher for a web image, its disk cache key [ArtworkCache.key]. */

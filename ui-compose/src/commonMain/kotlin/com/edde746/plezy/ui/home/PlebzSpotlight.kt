@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -362,7 +363,7 @@ internal fun PlebzSpotlightFrame(
     full: Boolean,
     header: @Composable (Modifier) -> Unit,
     destination: TopLevelDestination = TopLevelDestination.HOME,
-    // Plebz: brand/genre tiles borrow a representative backdrop without overlaying that title's text.
+    // Plebz: a service's or studio's tile borrows a representative backdrop without overlaying that title's text.
     showSpotlightInfo: Boolean = true,
     // Plebz: the card's detail is still on its way ([PlebzSpotlightInfo]'s waiting).
     waiting: Boolean = false,
@@ -431,6 +432,9 @@ internal val WORDS_GAP = 22.dp
 /** Plebz 2.x's corner box for the spotlight's picture, as shares of the screen (its `cornerBackdropSize`). */
 private const val CORNER_WIDTH = 0.8f
 private const val CORNER_HEIGHT = 0.85f
+
+/** The size the spotlight's picture is drawn at on a [screen], for loading one ahead. */
+internal fun spotlightPictureSize(screen: DpSize): DpSize = DpSize(screen.width * CORNER_WIDTH, screen.height * CORNER_HEIGHT)
 
 /** The header's room along the top: the header's buttons, the words never above it. */
 private val HEADER_ROOM = 72.dp

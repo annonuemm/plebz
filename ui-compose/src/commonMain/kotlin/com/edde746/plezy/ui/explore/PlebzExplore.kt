@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,7 @@ import com.edde746.plezy.presentation.explore.ExploreTileAction
 import com.edde746.plezy.presentation.explore.ExploreTileShelf
 import com.edde746.plezy.presentation.explore.ExploreTileShelfKind
 import com.edde746.plezy.presentation.explore.ExploreUiState
+import com.edde746.plezy.presentation.explore.PlebzClassics
 import com.edde746.plezy.presentation.explore.toCatalogCard
 import com.edde746.plezy.presentation.explore.toHubUi
 import com.edde746.plezy.presentation.layout.CardShape
@@ -101,11 +103,17 @@ import com.edde746.plezy.ui.components.PlezySurface
 import com.edde746.plezy.ui.components.TimedToast
 import com.edde746.plezy.ui.components.rememberShelfNavigation
 import com.edde746.plezy.ui.components.sectionTitleStyle
+import com.edde746.plezy.ui.home.LocalUltraBlur
 import com.edde746.plezy.ui.home.PinnedRows
 import com.edde746.plezy.ui.home.PlebzSpotlightBackdrop
 import com.edde746.plezy.ui.home.PlebzSpotlightFrame
 import com.edde746.plezy.ui.home.SpotlightRows
 import com.edde746.plezy.ui.home.rememberSpotlightCard
+import com.edde746.plezy.ui.home.spotlightPictureSize
+import com.edde746.plezy.ui.home.ultraBlurOn
+import com.edde746.plezy.ui.image.LocalArtworkDisplay
+import com.edde746.plezy.ui.image.prefetchImage
+import coil3.compose.LocalPlatformContext
 import com.edde746.plezy.ui.icons.PlebzGlyphs
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.image.RemoteImage
@@ -149,7 +157,8 @@ internal fun PlebzExploreContent(
     var message by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val posterPx = with(density) { POSTER_WIDTH.roundToPx() }
-    val backdropPx = with(density) { LocalWindowSize.current.value.width.roundToPx() }
+    val windowSize = LocalWindowSize.current.value
+    val backdropPx = with(density) { windowSize.width.roundToPx() }
     val now = remember(state) { Clock.System.now() }
     val rows = (state.body as? ExploreBody.Rows)?.rows.orEmpty()
     val hubs = remember(rows, posterPx, backdropPx) { rows.map { it.toHubUi(now, posterPx, backdropPx) } }
@@ -247,7 +256,27 @@ internal fun PlebzExploreContent(
         }
     }
 
-    val isDestinationFocused = focusedTile != null
+    // Plebz: which of a genre's classics stands on the stage: another at each visit, the same after a look into the genre.
+    val visit = rememberSaveable { PlebzClassics.nextVisit() }
+    // Plebz: the pictures of the genres beside it come ahead, once the focus rests, and those the rows above and below
+    // would open with: Plex's are up to 2.6 MB. Then their ground colours, which the server works out from the picture
+    // at its first sight: until they came, the ground kept the last picture's.
+    val imageContext = LocalPlatformContext.current
+    val display = LocalArtworkDisplay.current
+    val groundColours = LocalUltraBlur.current.takeIf { ultraBlurOn() }
+    LaunchedEffect(focusedTile, spotlightRows.current, rows, visit, groundColours) {
+        val row = spotlightRows.current
+        val beside = focusedTile?.let { tile -> PlebzClassics.beside(tile, rows.getOrNull(row)?.tileShelf?.tiles.orEmpty(), visit) }.orEmpty()
+        val next = listOf(row + 1, row - 1).mapNotNull { at -> rows.getOrNull(at)?.tileShelf?.tiles?.firstOrNull()?.let { PlebzClassics.of(it, visit)?.picture } }
+        if (beside.isEmpty() && next.isEmpty()) return@LaunchedEffect
+        delay(SPOTLIGHT_DETAIL_DELAY_MS)
+        val (width, height) = with(density) { spotlightPictureSize(windowSize).let { it.width.roundToPx() to it.height.roundToPx() } }
+        val ahead = (beside + next).mapNotNull { Artwork.fixed(it) }
+        for (picture in ahead) prefetchImage(imageContext, picture, display, density.density, width, height)
+        if (groundColours != null) for (picture in ahead) groundColours.colors(picture)
+    }
+    // A service's or studio's tile takes the stage without words: they would be those of a title that isn't in the row.
+    val wordlessTile = focusedTile?.let { PlebzClassics.of(it, visit) == null } == true
     val spotlightCard = rememberSpotlightCard {
         val tile = focusedTile
         if (tile != null) {
@@ -264,7 +293,19 @@ internal fun PlebzExploreContent(
                         backdrops = listOfNotNull(Artwork.fixed(url)),
                     )
                 }
-                is ExploreTileAction.PlexSection -> null
+                // Plebz: a genre or award brings a scene of a classic of its own, under the genre's name.
+                is ExploreTileAction.PlexSection -> PlebzClassics.of(tile, visit)?.let { classic ->
+                    MediaCardUi(
+                        id = "classic:${tile.id}:${classic.title}",
+                        title = tile.title,
+                        caption = null,
+                        shape = CardShape.WIDE,
+                        placeholder = PlaceholderKind.MOVIE,
+                        artwork = null,
+                        backdrops = listOfNotNull(Artwork.fixed(classic.picture)),
+                        facts = T.explore.stagePicture(classic.shownTitle, classic.year.toString()),
+                    )
+                }
             }
         } else {
             val listNow = currentHubs
@@ -329,7 +370,7 @@ internal fun PlebzExploreContent(
                 rows = spotlightRows,
                 full = full,
                 destination = TopLevelDestination.EXPLORE,
-                showSpotlightInfo = !isDestinationFocused,
+                showSpotlightInfo = !wordlessTile,
                 header = { headerMod ->
                     PlebzExploreHeader(
                         hasSearch = activeSource != null,

@@ -1500,6 +1500,7 @@
     "emptyTitle": "Nothing here yet",
     "emptyMessage": "Rows from ${source} will appear here once they have content.",
     "searchHint": "Search ${source}",
+    "stagePicture": "Picture: ${title}, ${year}",
     "searchEmpty": "No results for \"${query}\"",
     "searchPrompt": "Search for movies and shows on ${source}.",
     "searchFailed": "Search failed. Check your connection and try again.",

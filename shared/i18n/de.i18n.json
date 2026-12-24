@@ -1500,6 +1500,7 @@
     "emptyTitle": "Hier ist noch nichts",
     "emptyMessage": "Zeilen aus ${source} erscheinen hier, sobald sie Inhalte enthalten.",
     "searchHint": "${source} durchsuchen",
+    "stagePicture": "Bild: ${title}, ${year}",
     "searchEmpty": "Keine Ergebnisse für „${query}“",
     "searchPrompt": "Suche nach Filmen und Serien auf ${source}.",
     "searchFailed": "Suche fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",

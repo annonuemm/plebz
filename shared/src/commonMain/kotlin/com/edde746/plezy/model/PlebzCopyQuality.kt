@@ -9,7 +9,7 @@ import com.edde746.plezy.settings.BestCopyPreference
  *
  * @property resolution a class: 4320, 2160, 1080, 720, 480, 0 unknown. A class, not the height: a 4K film in scope is
  *   3840×1600, and its height alone would class it with 1080p.
- * @property dynamicRange 0 SDR or unknown, 1 HDR, 3 Dolby Vision (2 is HDR10+, which the servers' streams don't name).
+ * @property dynamicRange 0 SDR or unknown, 1 HDR, 3 Dolby Vision (2 was HDR10+ in Plebz 1.x, which counts as HDR here).
  * @property audio 0 unknown, 1 stereo or less, 2 lossy surround (AC3, E-AC-3 and DTS core alike), 3 lossless or DTS-HD,
  *   4 Atmos. Classes, not codecs: ranking E-AC-3 above AC3 once put a 7 Mbit/s copy ahead of a 26 Mbit/s one.
  * @property bitrate kbit/s, 0 unknown.
@@ -73,7 +73,7 @@ data class PlebzCopyQuality(
 
         private fun dynamicRangeRank(video: MediaStream?, dolbyVisionDisabled: Boolean): Int = when {
             video == null -> 0
-            video.dolbyVision && !(dolbyVisionDisabled && video.dolbyVisionProfile != 5) -> 3
+            video.playsDolbyVision(dolbyVisionDisabled) -> 3
             video.hdr || video.dolbyVision -> 1
             else -> 0
         }

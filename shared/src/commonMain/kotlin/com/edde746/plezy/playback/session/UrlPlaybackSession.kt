@@ -50,6 +50,9 @@ class UrlPlaybackSession(
     private var position = 0.0
     private var closed = false
 
+    /** Plebz: given back in the background ([suspendInBackground]), until [restoreAfterBackground]. */
+    private var suspended = false
+
     init {
         engine.setListener(object : PlayerEngineListener {
             override fun onState(state: EngineState) {
@@ -67,17 +70,36 @@ class UrlPlaybackSession(
     }
 
     private fun load(startAt: Double) {
-        scope.launch {
-            val options = playbackOptions()
-            if (closed) return@launch
-            mutableInfo.value = mutableInfo.value.copy(failure = null)
-            loadId = engine.load(LoadRequest(url = url, options = options, title = mutableInfo.value.title, startSeconds = startAt))
-            engine.setPaused(!playbackAllowed())
-        }
+        scope.launch { open(startAt, paused = !playbackAllowed()) }
+    }
+
+    private suspend fun open(startAt: Double, paused: Boolean) {
+        val options = playbackOptions()
+        if (closed) return
+        mutableInfo.value = mutableInfo.value.copy(failure = null)
+        loadId = engine.load(LoadRequest(url = url, options = options, title = mutableInfo.value.title, startSeconds = startAt))
+        engine.setPaused(paused)
+    }
+
+    // Plebz: a trailer or link left on a TV gives its audio output back too, as a server's video does: a bitstream's
+    // output is the box's only one, and other apps stay silent beside it.
+    override fun suspendInBackground(): Boolean {
+        if (closed || suspended || mutableInfo.value.failure != null) return true
+        val state = engineState.value
+        if (state.loadId != loadId || !state.loaded) return false
+        suspended = true
+        engine.stop()
+        return true
+    }
+
+    override suspend fun restoreAfterBackground() {
+        if (!suspended) return
+        suspended = false
+        open(position, paused = true)
     }
 
     private fun follow(state: EngineState) {
-        if (state.loadId != loadId || closed) return
+        if (state.loadId != loadId || closed || suspended) return
         val error = state.error
         if (error != null) {
             if (mutableInfo.value.failure == null) {

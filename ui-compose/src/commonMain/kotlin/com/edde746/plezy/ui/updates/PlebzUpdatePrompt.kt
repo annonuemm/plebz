@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.edde746.plezy.app.AppGraph
+import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.ButtonStyle
@@ -49,9 +50,13 @@ import com.edde746.plezy.updates.PlebzWhatsNewEntry
 import com.edde746.plezy.updates.parsePlebzWhatsNew
 import com.edde746.plezy.updates.plebzNoteLines
 import com.edde746.plezy.updates.plebzSelfUpdate
+import dev.edde746.focus.isFocusVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -71,6 +76,9 @@ internal sealed interface PlebzDialog {
     data object Installing : PlebzDialog
 
     data object Failed : PlebzDialog
+
+    /** The profile's Simkl connection waits for a new sign-in: Später or Jetzt verbinden, either said by [answer]. */
+    data class SimklReconnect(val answer: (connect: Boolean, pointer: Boolean) -> Unit) : PlebzDialog
 
     /** Notes: "Plebz wurde aktualisiert" with [lead], or Settings' "Was ist neu". */
     data class Notes(val title: String, val lead: String?, val entries: List<PlebzWhatsNewEntry>) : PlebzDialog
@@ -96,8 +104,38 @@ class PlebzUpdatePrompt(private val device: PlebzUpdateDevice?, private val what
         updates = device?.let { plebzSelfUpdate(graph, it) }
     }
 
-    /** At start, once the app shows: the notes after an update (waiting until they are closed), then the check. */
-    internal suspend fun atLaunch() {
+    /**
+     * At start, once the app shows: the notes after an update (waiting until they are closed), then the check beside
+     * the hint to connect Simkl again ([simklReconnects]), one window after the other.
+     */
+    internal suspend fun atLaunch(app: AppSession) = coroutineScope {
+        updateNotes()
+        launch {
+            simklReconnects(app.plebzSimklReconnectDue, app::plebzSimklReconnectAnswered)
+        }
+        updates?.atLaunch()?.let { found ->
+            snapshotFlow { dialog }.first { it == null }
+            offer(found)
+        }
+    }
+
+    /**
+     * Shows the hint while [due] names a profile that has to be told, once no other window is up; it goes with the
+     * profile. [answered] takes the profile, whether to connect now, and whether by touch or pointer.
+     */
+    internal suspend fun simklReconnects(due: Flow<String?>, answered: (String, Boolean, Boolean) -> Unit) {
+        due.collectLatest { profileId ->
+            if (dialog is PlebzDialog.SimklReconnect) dialog = null
+            if (profileId == null) return@collectLatest
+            snapshotFlow { dialog }.first { it == null }
+            dialog = PlebzDialog.SimklReconnect { connect, pointer ->
+                dialog = null
+                answered(profileId, connect, pointer)
+            }
+        }
+    }
+
+    private suspend fun updateNotes() {
         val updates = updates ?: return
         val notes = try {
             updates.updatedNotes(::entries)
@@ -111,7 +149,6 @@ class PlebzUpdatePrompt(private val device: PlebzUpdateDevice?, private val what
             dialog = PlebzDialog.Notes(T.plebzUpdates.updatedTitle, T.plebzUpdates.updatedBody(version = updates.device.installedVersion), notes)
             snapshotFlow { dialog }.first { it == null }
         }
-        updates.atLaunch()?.let(::offer)
     }
 
     /** Settings' "Was ist neu": every version's notes, newest first; false when there are none to show. */
@@ -190,7 +227,7 @@ class PlebzUpdatePrompt(private val device: PlebzUpdateDevice?, private val what
 
 /**
  * Plebz: the window of [prompt], if any, in the app's one panel form (the island of [ModalOverlay]). Harness names:
- * `plebzUpdate.<later|install|settings|cancel|close>`.
+ * `plebzUpdate.<later|install|settings|cancel|close>`, `plebzSimkl.<later|connect>`.
  */
 @Composable
 internal fun PlebzUpdateDialog(prompt: PlebzUpdatePrompt) {
@@ -244,6 +281,21 @@ internal fun PlebzUpdateDialog(prompt: PlebzUpdatePrompt) {
             Text(T.plebzUpdates.updateFailed, style = MaterialTheme.typography.bodyMedium)
             OverlayActions(primary = primary) {
                 PlezyButton(T.common.close, prompt::dismiss, Modifier.focusRequester(primary).layoutProbe("plebzUpdate.close"), style = ButtonStyle.TEXT)
+            }
+        }
+        is PlebzDialog.SimklReconnect -> {
+            val pointer = !isFocusVisible()
+            // Without [pointer]: a tap beside the window changes it, and a changed onDismiss would drop that tap.
+            val later = remember(shown) { { shown.answer(false, false) } }
+            ModalOverlay(title = T.services.simklReconnect.title, onDismiss = later, initialFocus = primary) {
+                Text(T.plebzSimkl.reconnectHint, style = MaterialTheme.typography.bodyMedium)
+                OverlayActions(primary = primary) {
+                    PlezyButton(T.common.later, later, Modifier.layoutProbe("plebzSimkl.later"), style = ButtonStyle.TEXT)
+                    PlezyButton(
+                        T.plebzSimkl.reconnectNow, { shown.answer(true, pointer) },
+                        Modifier.focusRequester(primary).layoutProbe("plebzSimkl.connect"), style = ButtonStyle.PRIMARY,
+                    )
+                }
             }
         }
         is PlebzDialog.Notes -> NotesDialog(shown, prompt, primary)

@@ -138,7 +138,10 @@ internal class PlayerLifecycle(
     internal companion object {
         private const val TAG = "PlayerLifecycle"
 
-        /** How long a paused video may sit in the background on an Android TV before its decoders go back. */
-        val SUSPEND_GRACE: Duration = 30.seconds
+        /**
+         * How long a paused video may sit in the background on an Android TV before its decoders go back. Plebz: 3 s,
+         * Plezy's 30 s kept the audio output from the app opened next, silent on a box whose bitstream output is alone.
+         */
+        val SUSPEND_GRACE: Duration = 3.seconds
     }
 }

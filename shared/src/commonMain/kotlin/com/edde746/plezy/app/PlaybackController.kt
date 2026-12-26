@@ -214,6 +214,9 @@ internal class PlaybackController(
     /** Plebz: a popped player keeps its live playback as the guide's preview (the guide is under it); else it stops. */
     var keepAsPreview: (() -> Boolean)? = null
 
+    /** Plebz: told the channel and the group (null: every channel) a live player was on as it left the screen. */
+    var liveLeft: ((channel: com.edde746.plezy.livetv.LiveTvChannel, group: String?) -> Unit)? = null
+
     /** A play waiting for the device settings it opens with. */
     private var opening: Job? = null
     private var openingIdentity: Any? = null
@@ -328,7 +331,13 @@ internal class PlaybackController(
         automotivePlaybackAllowed(automotive, graph.foreground.value, car()?.state?.value ?: CarUxRestrictionState.UNKNOWN)
 
     init {
-        navigator.addRemovalListener { if (it == Route.Player && !returnToPreview()) stop() }
+        navigator.addRemovalListener {
+            if (it == Route.Player) {
+                // Plebz: the guide under the player moves to the channel and group it was left on.
+                (mutableActive.value?.session as? LivePlayerSession)?.let { live -> liveLeft?.invoke(live.viewed, live.viewedGroup) }
+                if (!returnToPreview()) stop()
+            }
+        }
     }
 
     /**
@@ -399,6 +408,8 @@ internal class PlaybackController(
                 stopPlayback(replaced = true)?.join()
                 // One native player at a time: the music session's core is gone before the video's is built.
                 graph.playbackCoordinator.claimVideo()
+                // Plebz: a bitstream's audio output closes before the next player opens its own.
+                platform.awaitAudioOutputFree()
                 opening = null
                 openingIdentity = null
                 // A stop (leaving, a profile switch) while it waited cancelled this launch: it opens nothing.
@@ -585,12 +596,16 @@ internal class PlaybackController(
         if (!mutablePreviewing.value && !(openAsPreview && opening != null)) return null
         val request = (mutableActive.value?.request ?: return null) as? PlayRequest.Live ?: return null
         val session = mutableActive.value?.session as? com.edde746.plezy.livetv.playback.LivePlayerSession
-        return (session?.playing ?: request.launch).channel.scopeKey
+        return (session?.viewed ?: request.launch.channel).scopeKey
     }
 
-    /** Plebz: shows the player over the guide's preview, which plays on; false when no preview runs or opens. */
-    fun promotePreview(): Boolean {
+    /**
+     * Plebz: shows the player over the guide's preview, which plays on; false when no preview runs or opens. Its zap
+     * list is narrowed to the guide's [group] (null: every channel).
+     */
+    fun promotePreview(group: String?): Boolean {
         if (!mutablePreviewing.value && !(openAsPreview && opening != null)) return false
+        (mutableActive.value?.session as? LivePlayerSession)?.followGuide(group)
         openAsPreview = false
         setPreviewing(false)
         if (mutableActive.value != null) navigator.navigate(Route.Player)
@@ -605,7 +620,7 @@ internal class PlaybackController(
         if (!mutablePreviewing.value && !(openAsPreview && opening != null)) return null
         val request = (mutableActive.value?.request ?: return null) as? PlayRequest.Live ?: return null
         val session = mutableActive.value?.session as? com.edde746.plezy.livetv.playback.LivePlayerSession
-        return (session?.playing ?: request.launch).channel
+        return session?.viewed ?: request.launch.channel
     }
 
     /** Plebz: a guide preview box came on screen; the returned function takes it off. The last one off ends the preview. */
@@ -639,7 +654,8 @@ internal class PlaybackController(
 
     /** Plebz: closing the player gives [playback] back to the guide's box instead of ending it. */
     private fun returnsToPreview(playback: ActivePlayback): Boolean =
-        playback.request is PlayRequest.Live && playback.onPlane && keepAsPreview?.invoke() == true
+        playback.request is PlayRequest.Live && playback.onPlane && (playback.session as? LivePlayerSession)?.endedAway != true &&
+            keepAsPreview?.invoke() == true
 
     /** Plebz: the popped player's live playback goes back into the guide's box. */
     private fun returnToPreview(): Boolean {

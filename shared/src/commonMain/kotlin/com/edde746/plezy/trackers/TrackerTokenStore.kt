@@ -20,11 +20,15 @@ import kotlinx.serialization.json.Json
  * A connection's session as this device keeps it. [connectedAt] names the sign-in it belongs to
  * ([com.edde746.plezy.data.tracker.TrackerAccount.connectedAt]); [session] is kept in the session JSON every release
  * wrote ([StoredSessionSerializer]).
+ *
+ * Plebz: [registration] is the client id the session was signed in with. A service takes a session only with the id it
+ * was issued for, and those kept without one (Plebz 1.x, 2.0 and 2.1) were signed in with Plezy's.
  */
 @Serializable
 internal data class StoredSession(
     val connectedAt: Long,
     @Serializable(with = StoredSessionSerializer::class) val session: TrackerSession,
+    val registration: String? = null,
 ) {
     override fun toString(): String = "StoredSession(connectedAt=$connectedAt, $session)"
 }

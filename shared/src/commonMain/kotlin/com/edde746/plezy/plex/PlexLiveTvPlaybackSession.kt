@@ -352,6 +352,8 @@ private suspend fun PlexClient.updateLiveTimeline(
         return null
     }
     val container = response.data.mediaContainer() ?: response.data as? JsonObject ?: return null
+    // Plebz: an admin's stop ends live TV too (Plezy streams on unseen).
+    if (state != LiveTimelineState.STOPPED) throwIfTerminated(container, ratingKey)
     val capture = container["CaptureBuffer"].firstObject()?.get("TranscodeSession").firstObject()?.let(CaptureBuffer::fromTranscodeSession)
     val topLevel = container["TranscodeSession"].firstObject()?.let(CaptureBuffer::fromTranscodeSession)
     val update = if (capture == null) LiveTimelineUpdate(captureBuffer = topLevel) else LiveTimelineUpdate(captureBuffer = capture, playbackStream = topLevel)

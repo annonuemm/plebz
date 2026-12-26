@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
 /**
- * About → Open Source Licenses: what this build ships on [os] ([ThirdPartyNotices]), sorted by name; with
+ * About → Open Source Licenses: what this build ships on [os] ([ThirdPartyNotices]), the app itself first, then by name; with
  * [name], that component's licence texts, read from the app's bundled resources off the main thread ([readTexts]) and
  * reflowed to wrap at any width ([reflowLicense]). Call it on the main thread; [release] ends it.
  */
@@ -28,7 +28,7 @@ class LicensesStore internal constructor(
     io: CoroutineContext = Dispatchers.IO,
 ) {
     private val scope = parentScope.childScope()
-    private val notices = ThirdPartyNotices.forPlatform(os).sortedBy { it.name.lowercase() }
+    private val notices = ThirdPartyNotices.forPlatform(os).sortedWith(compareBy({ it !== ThirdPartyNotices.app }, { it.name.lowercase() }))
     private val opened = name?.let { wanted -> notices.firstOrNull { it.name == wanted } ?: throw IllegalArgumentException("No component $wanted") }
 
     private val mutableState = MutableStateFlow(

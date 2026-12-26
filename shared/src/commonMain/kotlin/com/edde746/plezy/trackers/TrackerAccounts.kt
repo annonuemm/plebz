@@ -98,6 +98,12 @@ class TrackerBinding internal constructor(
  * One sign-in runs at a time ([connecting]). It keeps its session only while it is still current: a sign-in cancelled
  * ([cancelConnect], the caller cancelled, the same service disconnected) or overtaken by another connection of the
  * service keeps nothing.
+ *
+ * Plebz: [registrations] names the client id a service's sessions must have been signed in with. One signed in with
+ * another (Plezy's, before Plebz had its own at Simkl) can't be used or renewed. Its connection stays, paused: it counts
+ * as [legacy], so the settings offer [reconnect]; no request goes out with it, every use fails as a store that can't be
+ * read does, so writes wait in the queue; and a profile that keeps its progress on Simkl goes on with what this device
+ * knows rather than writing into the server account it shares.
  */
 class TrackerAccounts internal constructor(
     private val repository: TrackerAccountRepository,
@@ -107,6 +113,7 @@ class TrackerAccounts internal constructor(
     private val clock: Clock,
     private val timeSource: TimeSource,
     private val onConnected: (profileId: String) -> Unit,
+    private val registrations: Map<TrackerService, String> = emptyMap(),
 ) {
     private val providers: Map<TrackerService, TrackerProvider> = providers.associateBy { it.service }
     private val mutations = Mutex()
@@ -137,8 +144,8 @@ class TrackerAccounts internal constructor(
     }
 
     /**
-     * The profile's connections whose session comes from a sign-in method the service is retiring (Simkl's AUTH V1):
-     * the account's settings offer [reconnect].
+     * The profile's connections whose session comes from a sign-in method the service is retiring (Simkl's AUTH V1) or,
+     * Plebz, from another registration: the account's settings offer [reconnect].
      */
     fun legacy(profileId: String): Flow<Set<TrackerService>> = observe(profileId).map { accounts ->
         accounts.filter { account -> isLegacy(profileId, account) }.map { it.service }.toSet()
@@ -211,7 +218,8 @@ class TrackerAccounts internal constructor(
             stored
         }
         Log.i(TAG) { "${service.id} disconnected" }
-        if (stored != null) providers[service]?.revoke(stored.session)
+        // Plebz: another registration's session can't be revoked with this one's id.
+        if (stored != null && !isForeign(service, stored)) providers[service]?.revoke(stored.session)
     }
 
     /** The profile's connections as trackers, each bound to its sign-in (see [bindings]). */
@@ -282,7 +290,7 @@ class TrackerAccounts internal constructor(
             val current = repository.account(profileId, service)
             val replaced = if (reconnect) {
                 current?.let { tokens.load(profileUserScope(profileId), service) }
-                    ?.takeIf { it.connectedAt == current.connectedAt && provider.isLegacy(it.session) }
+                    ?.takeIf { it.connectedAt == current.connectedAt && isOutdated(provider, it) }
                     ?: return null
             } else {
                 if (current != null) return null
@@ -326,6 +334,13 @@ class TrackerAccounts internal constructor(
                 if (replaced == null) {
                     val account = signIn.account(session)
                     return commit(profileId, service, session.copy(username = account?.username), expected = null, keepQueuedWrites = false)
+                }
+                if (isForeign(service, replaced)) {
+                    // Plebz: the old session can't be asked who it is; the name it was kept with tells the account.
+                    val fresh = signIn.account(session)
+                    val sameAccount = fresh?.username != null && fresh.username == replaced.session.username
+                    if (!sameAccount) Log.i(TAG) { "${service.id}: the reconnected account differs or is unknown, dropping its queued writes" }
+                    return commit(profileId, service, session.copy(username = fresh?.username), replaced.connectedAt, sameAccount)
                 }
                 val (fresh, previous) = coroutineScope {
                     val freshLookup = async { signIn.account(session) }
@@ -382,7 +397,7 @@ class TrackerAccounts internal constructor(
         val previous = repository.account(profileId, service)?.connectedAt
         val connectedAt = maxOf(clock.now().toEpochMilliseconds(), (previous ?: 0) + 1)
         // The session first: a connection row never exists without it.
-        tokens.save(scope, service, StoredSession(connectedAt, session))
+        tokens.save(scope, service, StoredSession(connectedAt, session, registrations[service]))
         bindings.remove(scope to service)?.let { (it.credentials as AccountCredentials).gone = true }
         return repository.connect(profileId, service, session.username, connectedAt, keepQueuedWrites)
     }
@@ -395,8 +410,15 @@ class TrackerAccounts internal constructor(
             Log.w(TAG) { "${account.service.id} session unreadable, not offering a reconnect" }
             return false
         }
-        return stored != null && stored.connectedAt == account.connectedAt && provider.isLegacy(stored.session)
+        return stored != null && stored.connectedAt == account.connectedAt && isOutdated(provider, stored)
     }
+
+    /** Plebz: whether [stored] was signed in with another registration than this build's ([registrations]). */
+    private fun isForeign(service: TrackerService, stored: StoredSession): Boolean =
+        registrations[service]?.let { it != stored.registration } ?: false
+
+    private fun isOutdated(provider: TrackerProvider, stored: StoredSession): Boolean =
+        isForeign(provider.service, stored) || provider.isLegacy(stored.session)
 
     /**
      * [account]'s binding: the one made for its sign-in (whose session the store failed to keep is kept first), or a
@@ -423,7 +445,8 @@ class TrackerAccounts internal constructor(
                 }
                 return@withLock null
             }
-            val credentials = AccountCredentials(scope, account.service, account.connectedAt, stored.session, provider.refresher)
+            val foreign = isForeign(account.service, stored)
+            val credentials = AccountCredentials(scope, account.service, account.connectedAt, stored.session, provider.refresher, foreign)
             TrackerBinding(account, provider, credentials).also { bindings[key] = it }
         } ?: return null
         (binding.credentials as AccountCredentials).keepUnsaved()
@@ -439,6 +462,8 @@ class TrackerAccounts internal constructor(
         /** The sign-in's session, loaded before the binding was published. */
         private var session: TrackerSession,
         private val refresher: TokenRefresher?,
+        /** Plebz: signed in with another registration ([isForeign]): its token never goes out. */
+        private val foreign: Boolean,
     ) : TrackerCredentials {
         /** One refresh at a time for this connection; also guards [session] and [unsaved]. */
         private val refreshing = Mutex()
@@ -509,7 +534,7 @@ class TrackerAccounts internal constructor(
                 unsaved = false
                 if (repository.account(scope, service)?.connectedAt != connectedAt) return
                 try {
-                    tokens.save(scope, service, StoredSession(connectedAt, session))
+                    tokens.save(scope, service, StoredSession(connectedAt, session, registrations[service]))
                 } catch (e: TrackerException.Credentials) {
                     unsaved = true
                     Log.w(TAG) { "${service.id} refreshed session not kept, held until it can be" }
@@ -529,6 +554,8 @@ class TrackerAccounts internal constructor(
          */
         private suspend fun held(): TrackerSession {
             if (gone) throw TrackerException.Auth(service, "disconnected", permanent = true)
+            // Plebz: transient, so the writes it was wanted for stay queued until the reconnect.
+            if (foreign) throw TrackerException.Credentials(service, IllegalStateException("signed in with another registration"))
             if (unsaved) persist()
             return session
         }

@@ -96,10 +96,10 @@ class PlatformUpdates(
         if (::updates.isInitialized) return
         attach(root.graph)
         scope.launch {
-            root.screen.first { it is RootScreen.Main }
+            val app = (root.screen.first { it is RootScreen.Main } as RootScreen.Main).app
             updates.checkAtLaunch(native = { scope.launch { offerInstallerUpdate() } }, offer = ::show)
-            // Plebz: "Plebz wurde aktualisiert" once after an update, then Plebz's own start-up check.
-            plebz.atLaunch()
+            // Plebz: "Plebz wurde aktualisiert" once after an update, Simkl's reconnect, Plebz's own start-up check.
+            plebz.atLaunch(app)
         }
     }
 

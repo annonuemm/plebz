@@ -78,7 +78,14 @@ internal class DownloadsOfflineDetail(
  * the player's own ladder over it. Never starts a playback session or a transcode. Null when neither picture labels nor
  * tracks are known.
  */
-internal suspend fun previewDetailTracks(item: MediaItem, client: MediaBackend, preferences: MediaVersionPreferences, fetched: Boolean): TrackStatusUi? {
+internal suspend fun previewDetailTracks(
+    item: MediaItem,
+    client: MediaBackend,
+    preferences: MediaVersionPreferences,
+    fetched: Boolean,
+    // Plebz: the picture labels name what plays.
+    dolbyVisionDisabled: Boolean = false,
+): TrackStatusUi? {
     val full = if (fetched) item else client.fetchItem(item.id) ?: item
     val versions = full.mediaVersions.orEmpty()
     val preference = preferences.saved(full)
@@ -86,7 +93,7 @@ internal suspend fun previewDetailTracks(item: MediaItem, client: MediaBackend, 
     val sourceId = versions.getOrNull(index)?.id?.takeIf { full.backend != BackendKind.PLEX }
     val source = client.fetchCachedMediaSourceInfo(full.id, index, sourceId, preference?.signature)
     val preview = source?.let { previewPlaybackTracks(full, it) }
-    val video = mediaVideoLabels(full, index)
+    val video = mediaVideoLabels(full, index, dolbyVisionDisabled)
     if (preview == null && video.isEmpty()) return null
     val audio = preview?.audio?.label
     val subtitle = preview?.subtitle?.label

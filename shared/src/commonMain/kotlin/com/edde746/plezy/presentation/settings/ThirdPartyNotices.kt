@@ -17,6 +17,9 @@ internal class ThirdPartyNotice(
 )
 
 internal object ThirdPartyNotices {
+    /** Plebz: the app itself, first in the list: the GPL wants its licence and the way to its source with every copy. */
+    val app = ThirdPartyNotice("Plebz", "GPL-3.0", "https://github.com/annonuemm/plebz")
+
     /**
      * What the app on [platform] (one of [DevicePlatform]: the device the graph runs on) ships, for every platform the
      * mpv player stack ([mpvStack]: mpv-build's GPL build, whose `versions.json` lists every native library per
@@ -191,6 +194,7 @@ internal object ThirdPartyNotices {
     private val androidX = listOf("licenses/androidx")
 
     private val android = listOf(
+        app,
         ThirdPartyNotice("AndroidX Core", "Apache-2.0", "https://github.com/androidx/androidx", androidX),
         ThirdPartyNotice("AndroidX Activity", "Apache-2.0", "https://github.com/androidx/androidx", androidX),
         ThirdPartyNotice("AndroidX Browser", "Apache-2.0", "https://github.com/androidx/androidx", androidX),

@@ -58,7 +58,8 @@ class PlaybackReportSnapshot(
  * is cancelled doesn't cancel them. Call from [scope]'s thread.
  */
 class PlaybackReportSession(
-    private val backend: MediaBackend,
+    /** Asked at each report. */
+    private val backend: () -> MediaBackend,
     val itemId: String,
     private val scope: CoroutineScope,
     private val playSessionId: String? = null,
@@ -234,7 +235,7 @@ class PlaybackReportSession(
 
     private suspend fun sendStarted(snapshot: PlaybackReportSnapshot) {
         val selection = snapshot.resolveStreamSelection()
-        backend.reportPlaybackStarted(
+        backend().reportPlaybackStarted(
             itemId = itemId,
             position = snapshot.position,
             duration = snapshot.duration,
@@ -251,7 +252,7 @@ class PlaybackReportSession(
     private suspend fun sendProgress(snapshot: PlaybackReportSnapshot): Boolean {
         val selection = snapshot.resolveStreamSelection()
         if (state != State.STARTED) return false
-        backend.reportPlaybackProgress(
+        backend().reportPlaybackProgress(
             itemId = itemId,
             position = snapshot.position,
             duration = snapshot.duration,
@@ -269,7 +270,7 @@ class PlaybackReportSession(
 
     private suspend fun sendStopped(snapshot: PlaybackReportSnapshot) {
         val selection = snapshot.resolveStreamSelection()
-        backend.reportPlaybackStopped(
+        backend().reportPlaybackStopped(
             itemId = itemId,
             position = snapshot.position,
             duration = snapshot.duration,

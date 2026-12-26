@@ -1,9 +1,10 @@
 package com.edde746.plezy.plex
 
+import com.edde746.plezy.app.PlebzFork
 import kotlin.random.Random
 
-/** The product name every Plex request names. */
-const val PLEX_PRODUCT = "Plezy"
+/** The product name every Plex request names. Plebz: its own, since 2026-12-26 ([PlebzFork.CLIENT_NAME]). */
+const val PLEX_PRODUCT = PlebzFork.CLIENT_NAME
 
 /** The library provider identifier of Plex's own media library. */
 const val PLEX_LIBRARY_IDENTIFIER = "com.plexapp.plugins.library"

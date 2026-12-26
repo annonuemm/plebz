@@ -169,6 +169,8 @@ class LibrariesScreenStore(
         settings.observe(AppSettings.showWatchedIndicators),
         settings.observe(AppSettings.showUnwatchedCount),
     ) { mode, number, spoilers, watched, unwatched -> CardOptions(mode, number, spoilers, watched, unwatched) }
+        // Plebz: the right card's badge names the range that plays.
+        .combine(settings.observe(AppSettings.disableDolbyVision)) { options, off -> options.copy(dolbyVisionDisabled = off) }
         .stateIn(scope, SharingStarted.Eagerly, CardOptions())
 
     // Plebz: whether libraries show their Playlists tab.

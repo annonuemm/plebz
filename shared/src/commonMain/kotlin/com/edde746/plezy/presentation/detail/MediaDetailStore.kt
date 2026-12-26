@@ -200,7 +200,7 @@ data class DownloadedVersion(val mediaIndex: Int, val mediaSourceId: String?, va
  * Mbps", and its codec), no audio (nothing is probed without the server) and subtitles "Off"; null without a download
  * or labels.
  */
-internal fun offlineTrackStatus(item: MediaItem, downloaded: DownloadedVersion?): TrackStatusUi? {
+internal fun offlineTrackStatus(item: MediaItem, downloaded: DownloadedVersion?, dolbyVisionDisabled: Boolean = false): TrackStatusUi? {
     if (downloaded == null) return null
     if (!downloaded.quality.isOriginal) {
         val video = listOf(PlayerStates.qualityLabel(downloaded.quality, sourceBitrateKbps = null), formatVideoCodec("h264"))
@@ -210,7 +210,7 @@ internal fun offlineTrackStatus(item: MediaItem, downloaded: DownloadedVersion?)
     val byId = downloaded.mediaSourceId?.let { id -> versions.indexOfFirst { it.id == id } } ?: -1
     val index = if (byId >= 0) byId else downloaded.mediaIndex
     if (index !in versions.indices) return null
-    val video = mediaVideoLabels(item, index).takeIf { it.isNotEmpty() } ?: return null
+    val video = mediaVideoLabels(item, index, dolbyVisionDisabled).takeIf { it.isNotEmpty() } ?: return null
     return TrackStatusUi(video, audio = null, audioDetail = null, subtitle = T.common.off, subtitleDetail = null)
 }
 
@@ -1540,7 +1540,7 @@ class MediaDetailStore(
         if (target == null || key in trackCache) return
         offlineSource?.let { source ->
             trackProbe = scope.launch {
-                val status = bestEffort("offline tracks") { offlineTrackStatus(target, source.downloadedVersion(target)) }
+                val status = bestEffort("offline tracks") { offlineTrackStatus(target, source.downloadedVersion(target), deps.cardOptions().dolbyVisionDisabled) }
                 if (gone) return@launch
                 trackCache[key!!] = status
                 render()
@@ -1573,7 +1573,7 @@ class MediaDetailStore(
             episodeTitle = episode.title,
             metadata = metadataParts(episode),
             summary = summary,
-            qualityLabels = mediaQualityLabels(episode),
+            qualityLabels = mediaQualityLabels(episode, dolbyVisionDisabled = options.dolbyVisionDisabled),
             sizeLabel = mediaSizeLabel(episode),
             ratings = episode.ratings?.takeIf { it.isNotEmpty() } ?: hero(shown).ratings,
         )
@@ -1604,7 +1604,7 @@ class MediaDetailStore(
             metadata = metadataParts(shown),
             genres = shown.genres.orEmpty(),
             summary = shown.summary?.takeIf { it.isNotBlank() },
-            qualityLabels = mediaQualityLabels(shown),
+            qualityLabels = mediaQualityLabels(shown, dolbyVisionDisabled = deps.cardOptions().dolbyVisionDisabled),
             sizeLabel = mediaSizeLabel(shown),
             edition = shown.editionTitle?.takeIf { shown.backend == BackendKind.PLEX && it.isNotBlank() },
             ratings = withCommunityRatings(shown.ratings.orEmpty(), community),
@@ -1637,7 +1637,7 @@ class MediaDetailStore(
                 duration?.let(::formatDurationTextual),
                 episode.originallyAvailableAt?.let { formatDate(it, DateLength.LONG) },
                 episode.userRating?.let { "★ ${formatRating(it / 2)}" },
-            ) + mediaQualityLabels(episode) + listOfNotNull(mediaSizeLabel(episode)),
+            ) + mediaQualityLabels(episode, dolbyVisionDisabled = options.dolbyVisionDisabled) + listOfNotNull(mediaSizeLabel(episode)),
             watched = options.showWatchedIndicators && episode.isWatched && !episode.hasActiveProgress,
             progress = if (episode.hasActiveProgress && offset != null && duration != null && duration > 0) {
                 (offset.toDouble() / duration).coerceIn(0.0, 1.0)
@@ -1679,7 +1679,7 @@ class MediaDetailStore(
             runtime = subject.durationMs?.takeIf { it > 0 }?.let(::formatDurationTextual),
             edition = subject.editionTitle?.takeIf { subject.backend == BackendKind.PLEX && it.isNotBlank() },
             ratingText = avgScore?.let { "★ ${formatRating(it)}" },
-            qualityParts = plebzQualityParts(qualitySource, qualityVersion, audioOverride),
+            qualityParts = plebzQualityParts(qualitySource, qualityVersion, audioOverride, deps.cardOptions().dolbyVisionDisabled),
         )
     }
 

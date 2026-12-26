@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.app
 
+import com.edde746.plezy.ui.components.LocalPlebzSeriesSummaries
 import com.edde746.plezy.ui.components.LocalPlebzTmdb
 import com.edde746.plezy.presentation.theme.PlebzDaylight
 import kotlinx.coroutines.delay
@@ -350,7 +351,7 @@ internal fun AppContent(app: AppSession) {
     // Compose otherwise compares the whole semantics tree after every change, a third of each frame's work on the box
     // (profile 2026-12-19). A screen reader or a test build keeps them.
     val dropSemantics = tv && !com.edde746.plezy.ui.components.LocalKeepsSemantics.current && !com.edde746.plezy.ui.components.contentReaderOn()
-    CompositionLocalProvider(LocalCastSender provides app.castSender.takeIf { !tv }, LocalUltraBlur provides app.ultraBlur, LocalPlebzTmdb provides app.plebzTmdb, com.edde746.plezy.ui.sport.LocalPlebzSportSpotlight provides app::plebzSportSpotlight, com.edde746.plezy.ui.theme.LocalPlebzGround provides true) {
+    CompositionLocalProvider(LocalCastSender provides app.castSender.takeIf { !tv }, LocalUltraBlur provides app.ultraBlur, LocalPlebzTmdb provides app.plebzTmdb, LocalPlebzSeriesSummaries provides app.plebzSeriesSummaries, com.edde746.plezy.ui.sport.LocalPlebzSportSpotlight provides app::plebzSportSpotlight, com.edde746.plezy.ui.theme.LocalPlebzGround provides true) {
         Box(Modifier.fillMaxSize().then(if (dropSemantics) Modifier.clearAndSetSemantics {} else Modifier)) {
             key(profileSession) { ProfileContent(app) }
             CastOverlays(app)

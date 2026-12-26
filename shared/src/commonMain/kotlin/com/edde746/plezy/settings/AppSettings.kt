@@ -121,6 +121,9 @@ object AppSettings {
     /** Plebz: the setup's "Fast fertig" page is still to be finished (set by "Nur IPTV" and by running it again). */
     val plebzSetupPending = bool("plebz_setup_pending", false, SettingPolicy.NONE)
 
+    /** Plebz: the profiles told once to connect Simkl again ([com.edde746.plezy.trackers.PlebzSimklReconnect]); this device's. */
+    val plebzSimklReconnectTold = setting("plebz_simkl_reconnect_told", emptyList(), stringList, SettingPolicy.NONE)
+
     /** Opening in fullscreen (desktop). */
     val startInFullscreen = bool("start_in_fullscreen", false, E)
 
@@ -801,7 +804,7 @@ object AppSettings {
             showRecommendationsRow, recommendationsSource, showBrandRows, brandRowsLayout, brandRowsPosition, showFriendsActivity, showFriendsPage, showSeasonRow, showPlexCuratedRows, seerrCardEpisodeFacts, tmdbFillIn, watchlistSource, watchlistTypeFilter,
             mirrorWatchedAcrossServers, bestCopyPreference, yearFilterMovieFrom, yearFilterMovieTo, yearFilterShowFrom, yearFilterShowTo, yearFilterBeyondLibraries,
             showSportTab, sportFavouriteClub, sportFavouriteClubName, sportLeagueLayout, showDownloads, simklLedProfiles, startIntro, saver, saverMinutes, saverShows, saverNight,
-            plebzUpdateOffer, plebzLastUpdateOfferAt, plebzLastSeenBuild, plebzSetupSeen, plebzSetupPending,
+            plebzUpdateOffer, plebzLastUpdateOfferAt, plebzLastSeenBuild, plebzSetupSeen, plebzSetupPending, plebzSimklReconnectTold,
         ) + RemoteColourKey.entries.map(::remoteButton) + TrackerService.entries.flatMap { listOf(scrobble(it), trackerFilterMode(it), trackerFilterIds(it)) }
     }
 

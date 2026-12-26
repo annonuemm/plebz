@@ -14,27 +14,28 @@ import com.edde746.plezy.model.cinemaRelease
 /**
  * The quality badges of [item]'s version [versionIndex] (the first when out of range): the resolution ("4K", "1080p"),
  * the dynamic range ("DV", "DV P8" or "HDR") and the audio ("TrueHD · Atmos", "E-AC3 · 5.1"). Empty without versions.
- * Plebz: a cinema release says so first ("TS", [cinemaRelease]), here and in the two below.
+ * Plebz: a cinema release says so first ("TS", [cinemaRelease]), here and in the two below; and the range is the one
+ * that plays, so with [dolbyVisionDisabled] (the playback switch) "HDR" or "HDR10+".
  */
-fun mediaQualityLabels(item: MediaItem, versionIndex: Int = 0): List<String> {
+fun mediaQualityLabels(item: MediaItem, versionIndex: Int = 0, dolbyVisionDisabled: Boolean = false): List<String> {
     val version = selectedVersion(item.mediaVersions, versionIndex) ?: return emptyList()
     return buildList {
         version.cinemaRelease?.let { add(it.label) }
         resolution(version)?.let(::add)
-        dynamicRange(firstStream(version, MediaStreamKind.VIDEO))?.let(::add)
+        dynamicRange(firstStream(version, MediaStreamKind.VIDEO), dolbyVisionDisabled)?.let(::add)
         audioLabel(selectedAudio(version))?.let(::add)
     }
 }
 
 /** The picture half of [mediaQualityLabels] with the video codec: "4K", "HEVC", "DV". */
-fun mediaVideoLabels(item: MediaItem, versionIndex: Int = 0): List<String> {
+fun mediaVideoLabels(item: MediaItem, versionIndex: Int = 0, dolbyVisionDisabled: Boolean = false): List<String> {
     val version = selectedVersion(item.mediaVersions, versionIndex) ?: return emptyList()
     val video = firstStream(version, MediaStreamKind.VIDEO)
     return buildList {
         version.cinemaRelease?.let { add(it.label) }
         resolution(version)?.let(::add)
         (video?.codec ?: version.videoCodec)?.trim()?.takeIf { it.isNotEmpty() }?.let { add(formatVideoCodec(it)) }
-        dynamicRange(video)?.let(::add)
+        dynamicRange(video, dolbyVisionDisabled)?.let(::add)
     }
 }
 
@@ -46,14 +47,19 @@ fun mediaSizeLabel(item: MediaItem, versionIndex: Int = 0): String? =
  * Plebz: the TV detail page's quality row ("1080p", "6.2 Mbps", "HDR", "EAC3 5.1"): resolution, bitrate, dynamic range
  * and audio format (no video codec, per Plebz 2.x). [audioOverride] replaces the static audio label once tracks are probed.
  */
-fun plebzQualityParts(item: MediaItem, versionIndex: Int = 0, audioOverride: String? = null): List<String> {
+fun plebzQualityParts(
+    item: MediaItem,
+    versionIndex: Int = 0,
+    audioOverride: String? = null,
+    dolbyVisionDisabled: Boolean = false,
+): List<String> {
     val version = selectedVersion(item.mediaVersions, versionIndex)
     if (version == null) return listOfNotNull(audioOverride?.takeIf { it.isNotBlank() })
     return buildList {
         version.cinemaRelease?.let { add(it.label) }
         resolution(version)?.let(::add)
         version.bitrate?.takeIf { it > 0 }?.let { add(formatBitrate(it)) }
-        dynamicRange(firstStream(version, MediaStreamKind.VIDEO))?.let(::add)
+        dynamicRange(firstStream(version, MediaStreamKind.VIDEO), dolbyVisionDisabled)?.let(::add)
         (audioOverride?.takeIf { it.isNotBlank() } ?: audioLabel(selectedAudio(version)))?.let(::add)
     }
 }
@@ -64,10 +70,11 @@ private fun selectedVersion(versions: List<MediaVersion>?, index: Int): MediaVer
 private fun resolution(version: MediaVersion): String? =
     versionResolutionLabel(version.videoResolution, version.width, version.height)
 
-private fun dynamicRange(video: MediaStream?): String? = when {
+private fun dynamicRange(video: MediaStream?, dolbyVisionDisabled: Boolean): String? = when {
     video == null -> null
-    video.dolbyVision -> video.dolbyVisionProfile?.takeIf { it > 0 }?.let { "DV P$it" } ?: "DV"
-    video.hdr -> "HDR"
+    video.playsDolbyVision(dolbyVisionDisabled) -> video.dolbyVisionProfile?.takeIf { it > 0 }?.let { "DV P$it" } ?: "DV"
+    video.hdr10Plus -> "HDR10+"
+    video.hdr || video.dolbyVision -> "HDR"
     else -> null
 }
 

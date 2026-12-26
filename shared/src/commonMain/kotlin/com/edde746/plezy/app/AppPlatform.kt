@@ -238,6 +238,12 @@ interface AppPlatform {
     val installation: Installation? get() = null
 
     /**
+     * Plebz: waits, a few seconds at most, until the last released player that held a bitstream's audio output has
+     * closed it: a TV box has one such output, and a player opening beside it stays silent. Returns at once elsewhere.
+     */
+    suspend fun awaitAudioOutputFree() {}
+
+    /**
      * Plebz: what the device does for Plebz's own updates (download folder, processor, Android's installer); null where
      * the build has none (tests, tools). Whether it updates itself at all is [PlebzUpdateDevice.active].
      */

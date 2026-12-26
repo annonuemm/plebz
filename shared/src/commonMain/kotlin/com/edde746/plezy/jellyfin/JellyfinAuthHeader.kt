@@ -1,5 +1,6 @@
 package com.edde746.plezy.jellyfin
 
+import com.edde746.plezy.app.PlebzFork
 import com.edde746.plezy.net.UriComponent
 
 /**
@@ -12,7 +13,7 @@ object JellyfinAuthHeader {
     private val CONTROL = Regex("[\\u0000-\\u001f\\u007f-\\u009f]")
 
     fun build(clientName: String, clientVersion: String, deviceName: String, deviceId: String, accessToken: String? = null): String {
-        val client = meaningful(clientName).ifEmpty { "Plezy" }
+        val client = meaningful(clientName).ifEmpty { PlebzFork.CLIENT_NAME }
         val device = meaningful(deviceName).ifEmpty { client }
         val id = meaningful(deviceId)
         val token = meaningful(accessToken.orEmpty())
@@ -27,19 +28,19 @@ object JellyfinAuthHeader {
     }
 
     /**
-     * `Plezy {platform}` the way first-party apps name themselves (`Jellyfin Android TV`): sessions carry no platform
+     * `Plebz {platform}` the way first-party apps name themselves (`Jellyfin Android TV`): sessions carry no platform
      * field, so dashboards keyword-match this string.
      */
     fun clientName(platform: String, isTv: Boolean): String {
         val p = meaningful(platform)
-        if (p.isEmpty()) return "Plezy"
-        if (isTv && p.lowercase() == "android") return "Plezy Android TV"
-        return "Plezy $p"
+        if (p.isEmpty()) return PlebzFork.CLIENT_NAME
+        if (isTv && p.lowercase() == "android") return "${PlebzFork.CLIENT_NAME} Android TV"
+        return "${PlebzFork.CLIENT_NAME} $p"
     }
 
-    /** The user-facing device name, else the hardware model, else the platform, else `Plezy`. */
+    /** The user-facing device name, else the hardware model, else the platform, else `Plebz`. */
     fun deviceName(platform: String, deviceModel: String? = null, deviceName: String? = null): String =
-        listOfNotNull(deviceName, deviceModel, platform).map(::meaningful).firstOrNull { it.isNotEmpty() } ?: "Plezy"
+        listOfNotNull(deviceName, deviceModel, platform).map(::meaningful).firstOrNull { it.isNotEmpty() } ?: PlebzFork.CLIENT_NAME
 
     /**
      * The stable device id unauthenticated session creation needs. Never substituted: both dialects key sessions and

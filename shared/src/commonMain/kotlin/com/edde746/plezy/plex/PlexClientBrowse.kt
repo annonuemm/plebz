@@ -700,7 +700,8 @@ internal suspend fun PlexClient.rateImpl(item: MediaItem, rating: Double) {
  * A `/:/timeline` report ([state] `playing`, `paused`, `stopped` or `buffering`). [playSessionId] goes out as
  * `X-Plex-Session-Identifier`, so the server ties the report to the stream it serves. A non-stopped report the server
  * answers with a `terminationCode` throws [PlaybackSessionTerminatedException]: the session was ended server-side. The
- * stopped report is the cleanup call and never throws on it.
+ * stopped report is the cleanup call and never throws on it. Plebz: it fails over like a read (saying it twice is
+ * harmless), or a dead address would leave the playback unseen while the video streams on.
  */
 internal suspend fun PlexClient.updateProgress(
     itemId: String,
@@ -720,10 +721,16 @@ internal suspend fun PlexClient.updateProgress(
         report.recordedAt?.let { put("updated", it.epochSeconds) }
         report.willContinue?.let { put("continuing", if (it) 1 else 0) }
     }
-    val response = http.post("/:/timeline", query, headers = playSessionId?.let { mapOf("X-Plex-Session-Identifier" to it) })
+    val response = http.post(
+        "/:/timeline", query, headers = playSessionId?.let { mapOf("X-Plex-Session-Identifier" to it) }, allowEndpointFailover = true,
+    )
     throwIfHttpError(response)
     if (state == "stopped") return
-    val container = response.data.mediaContainer()
+    throwIfTerminated(response.data.mediaContainer(), itemId)
+}
+
+/** Throws [PlaybackSessionTerminatedException] for a timeline answer that says the server ended the session of [itemId]. */
+internal fun throwIfTerminated(container: JsonObject?, itemId: String) {
     val code = container?.get("terminationCode").flexInt() ?: return
     val reason = container?.get("terminationText").scalarString()
     Log.w(TAG) { "Plex terminated the playback session of $itemId (code $code): $reason" }

@@ -12,6 +12,7 @@ import com.edde746.plezy.servers.TrackerWatchMarks
 import com.edde746.plezy.trackers.ratings.TrackerRatings
 import dev.edde746.trackers.OAuthRelay
 import dev.edde746.trackers.TrackerProvider
+import dev.edde746.trackers.TrackerService
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -40,6 +41,8 @@ class TrackerHub internal constructor(
     private val clock: Clock,
     private val timeSource: TimeSource.WithComparableMarks,
     private val scope: CoroutineScope,
+    // Plebz: the client ids sessions must have been signed in with ([TrackerAccounts]).
+    registrations: Map<TrackerService, String> = emptyMap(),
 ) {
     private val coordinators = mutableMapOf<String, TrackerCoordinator>()
     private val gates = TrackerGates(settings)
@@ -54,6 +57,7 @@ class TrackerHub internal constructor(
         clock = clock,
         timeSource = timeSource,
         onConnected = { profileId -> coordinator(profileId).replayQueuedWrites() },
+        registrations = registrations,
     )
 
     /** The connected trackers' community scores of a title, kept per title for every profile of the process. */

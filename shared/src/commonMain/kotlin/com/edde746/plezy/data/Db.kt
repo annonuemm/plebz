@@ -2,6 +2,7 @@ package com.edde746.plezy.data
 
 import app.cash.sqldelight.Query
 import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import com.edde746.plezy.data.db.PlezyDatabase
 import com.edde746.plezy.data.recovery.RecoveryImage
@@ -45,6 +46,7 @@ internal class Db(
     val io: CoroutineContext,
     val wallClock: () -> Long,
     private val recovery: RecoveryImage? = null,
+    private val driver: SqlDriver? = null,
 ) {
     private val writeLock = Mutex()
 
@@ -62,6 +64,29 @@ internal class Db(
         useDriver {
             val transaction = { database.transactionWithResult { Tx(this@Db, at).block() } }
             if (recovery == null) transaction() else recovery.durable(transaction)
+        }
+    }
+
+    /**
+     * Plebz: puts every earlier write on the disk for good; whether it is there. Android commits to the write-ahead log
+     * without waiting for the disk (`synchronous=NORMAL`), so a power cut can take the last commits back. Whoever deletes
+     * something outside the database that an earlier row still named asks for this first. A checkpoint syncs the log
+     * before it copies it; one that a reader held up past the busy timeout is incomplete and says so.
+     */
+    suspend fun settle(): Boolean {
+        val driver = driver ?: return true
+        return writeLock.withLock {
+            useDriver {
+                driver.executeQuery(
+                    identifier = null,
+                    sql = "PRAGMA wal_checkpoint(FULL)",
+                    mapper = { cursor ->
+                        // busy, frames in the log, frames copied; both -1 without a write-ahead log, whose commits are synced.
+                        QueryResult.Value(cursor.next().value && cursor.getLong(0) == 0L && cursor.getLong(1) == cursor.getLong(2))
+                    },
+                    parameters = 0,
+                ).value
+            }
         }
     }
 

@@ -342,6 +342,11 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
     // Plebz: Live TV engines receive Live-Puffer config (fast first frame when Off, 2s/4s/8s when enabled).
     override fun createLivePlayback(settings: DeviceSettings): PlatformPlayback = createPlayback(settings, live = true)
 
+    // Plebz: only a TV; a phone's outputs share the device.
+    override suspend fun awaitAudioOutputFree() {
+        if (isTelevision) AudioOutputRelease.awaitFree()
+    }
+
     private fun createPlayback(settings: DeviceSettings, live: Boolean): PlatformPlayback {
         val plezy = PlezyMpvEngine(context, settings, isTelevision, subtitleFonts, mpvOptions, engineEvents, live = live)
         val mpv = plezy.mpv

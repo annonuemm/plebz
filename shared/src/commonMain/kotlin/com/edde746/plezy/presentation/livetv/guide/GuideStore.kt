@@ -234,6 +234,25 @@ class GuideStore(
         publish()
     }
 
+    override fun followPlayer(channel: LiveTvChannel) {
+        val index = channelIndex(channel) ?: return
+        val airing = if (focus.column == GuideColumn.PROGRAM) {
+            // The airing the cursor is on, when it is this row's; else what the row has on now.
+            focus.program?.takeIf { focus.channelIndex == index } ?: guideCurrentProgram(programsOf(index), nowSeconds())
+        } else {
+            null
+        }
+        focus = GuideFocus(
+            zone = GuideZone.GRID,
+            channelIndex = index,
+            column = if (airing != null) GuideColumn.PROGRAM else GuideColumn.CHANNEL,
+            program = airing,
+        )
+        pendingFocus = false
+        requestScroll(index, null)
+        publish()
+    }
+
     /** Outside the window, the window moves to start one slot before the half hour [program] begins in, and loads first. */
     override fun jumpToProgram(channel: LiveTvChannel, program: LiveTvProgram) {
         if (isLoading) {

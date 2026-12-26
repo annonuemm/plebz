@@ -328,10 +328,15 @@ internal object PlayerStates {
         val first = if (failure.transcodeOffered) {
             ErrorButton(ErrorAction.TRANSCODE, T.messages.serverLimitTranscode, PlayerCommand.ForceTranscode, primary = true)
         } else {
-            ErrorButton(ErrorAction.RETRY, T.player.error.retry, PlayerCommand.Retry, primary = true)
+            val label = if (failure is PlaybackFailure.StoppedByServer) T.messages.serverStoppedPlay else T.player.error.retry
+            ErrorButton(ErrorAction.RETRY, label, PlayerCommand.Retry, primary = true)
         }
         val close = ErrorButton(ErrorAction.CLOSE, T.player.error.close, PlayerCommand.Close, primary = false)
-        val title = if (failure is PlaybackFailure.ServerLimit) T.messages.serverLimitTitle else T.player.error.title
+        val title = when (failure) {
+            is PlaybackFailure.ServerLimit -> T.messages.serverLimitTitle
+            is PlaybackFailure.StoppedByServer -> T.messages.serverStoppedTitle
+            else -> T.player.error.title
+        }
         return ErrorState(title, failure.displayText, listOf(first, close))
     }
 

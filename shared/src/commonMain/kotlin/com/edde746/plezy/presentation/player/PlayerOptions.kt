@@ -150,7 +150,7 @@ internal object PlayerOptions {
     fun endOfEpisodeStyleLabel(style: com.edde746.plezy.playback.end.EndOfEpisodeStyle) = when (style) {
         com.edde746.plezy.playback.end.EndOfEpisodeStyle.UP_NEXT_PANEL -> T.plebzSettings.endOfEpisodePanel
         com.edde746.plezy.playback.end.EndOfEpisodeStyle.END_CARD -> T.plebzSettings.endOfEpisodeEndCard
-        com.edde746.plezy.playback.end.EndOfEpisodeStyle.PLEZY_PROMPT -> T.plebzSettings.endOfEpisodePlezy
+        com.edde746.plezy.playback.end.EndOfEpisodeStyle.PLEZY_PROMPT -> T.plebzSettings.endOfEpisodePrompt
     }
 
     /** The aspect button ([PlayerUiState.videoFit]): the fit and the fits it cycles through. */

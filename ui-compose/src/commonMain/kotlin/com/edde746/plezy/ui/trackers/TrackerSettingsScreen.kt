@@ -111,7 +111,7 @@ fun TrackerSettingsScreen(app: AppSession, route: Route.TrackerSettings) {
             )
             // Plebz: a profile that keeps its own progress on Simkl (Plebz 2.x's tracker-led profiles).
             if (route.service == TrackerService.SIMKL) {
-                plebzSimklProgressGroup(app, simklLed, simklStatus, clock24, memory, onSyncNow = {
+                plebzSimklProgressGroup(app, simklLed, simklStatus, clock24, memory, paused = settings.reconnect != null, onSyncNow = {
                     scope.launch { store.plebzNotice(if (app.plebzTrackerProgress.syncNow()) T.plebzSimkl.syncNowDone else T.plebzSimkl.syncNowFailed) }
                 })
             }

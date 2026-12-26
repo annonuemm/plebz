@@ -23,8 +23,9 @@ object MpvStartup {
      * initial buffer pause) and honour 2s/4s/8s when configured. Any line in the user's own `mpv.conf` follows and
      * still wins.
      */
-    fun liveUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false): MpvUserConfig {
+    fun liveUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false): MpvUserConfig {
         val text = buildString {
+            if (tv) append(TV_PCM_OUTPUT).append('\n')
             if (dolbyDigital) append(DOLBY_DIGITAL_FILTER).append('\n')
             // Plebz: a live stream is studied 1.5 s at most before it plays (Plebz 2.x, 719): FFmpeg otherwise reads a
             // transport stream up to 7 s for streams it announces but that send little (raw playlist channels).
@@ -44,8 +45,9 @@ object MpvStartup {
      * that resumes at the same byte. The library's per-file value yields to a config line, so transcodes take it too
      * (2.x: 20 s; the library has no per-load hook). A `network-timeout` line in the user's own mpv.conf follows and wins.
      */
-    fun vodUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false): MpvUserConfig {
+    fun vodUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false): MpvUserConfig {
         val text = buildString {
+            if (tv) append(TV_PCM_OUTPUT).append('\n')
             if (dolbyDigital) append(DOLBY_DIGITAL_FILTER).append('\n')
             append("network-timeout=").append(VOD_NETWORK_TIMEOUT_SECONDS).append('\n')
             if (settings.mpvConfigText.isNotEmpty()) append(settings.mpvConfigText)
@@ -60,6 +62,14 @@ object MpvStartup {
      * player's normalization filter yields, as it does to any of the user's filters.
      */
     const val DOLBY_DIGITAL_FILTER = "af=lavcac3enc=tospdif=yes:minch=1:bitrate=640"
+
+    /**
+     * Plebz: on a TV decoded sound goes out as 16-bit PCM, not float: some boxes' audio drivers take 5.1 in float and
+     * play silence, one until its restart in every app (Plezy #3331, a Mi Box S; Plezy 3.0 beta 13 keeps float for mono
+     * and stereo only, in its newer player library). Sound passed through is not touched. An `audiotrack-pcm-float`
+     * line in the user's mpv.conf follows and wins.
+     */
+    const val TV_PCM_OUTPUT = "audiotrack-pcm-float=no"
 
     /** Plebz: how long a film or series stream may hang before FFmpeg reconnects ([vodUserConfig]). */
     const val VOD_NETWORK_TIMEOUT_SECONDS = 15

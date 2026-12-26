@@ -1,5 +1,7 @@
 package com.edde746.plezy.livetv.playback
 
+import com.edde746.plezy.backend.PlaybackSessionTerminatedException
+import com.edde746.plezy.playback.stoppedByServerText
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.CoroutineContext
@@ -165,11 +167,14 @@ class LivePlayerSession(
         onChanged = ::onLiveSeekTargetChanged,
     )
 
-    private var channelIndex = launch.channelIndex
-
-    // Plebz: the channel strip's group (null: every channel), the zap list it narrows, and the strip's guide as last read.
-    private var group: String? = null
+    // Plebz: the channel strip's group (null: every channel), the zap list it narrows, and the strip's guide as last
+    // read. It starts as the guide's, when the channel is in that.
+    private var group: String? = launch.group?.takeIf { it == launch.channel.lineup?.trim() }
     private val zapChannels: List<LiveTvChannel> get() = LiveChannelStrip.narrowed(launch.channels, group)
+    private var channelIndex = zapChannels.indexOfFirst { it.scopeKey == launch.channel.scopeKey }
+
+    /** Plebz: the channel a zap under way tunes to; null without one. */
+    private var zapTarget: LiveTvChannel? = null
     private var stripAirings: Map<String, Pair<LiveTvProgram?, LiveTvProgram?>> = emptyMap()
     private var stripGuideAt: Long? = null
     private var stripJob: Job? = null
@@ -178,6 +183,12 @@ class LivePlayerSession(
     var playing: LiveTvLaunch = launch
         private set
     private val channel: LiveTvChannel get() = playing.channel
+
+    /** Plebz: the channel the viewer is on: the one a zap under way tunes to, else the one playing. */
+    val viewed: LiveTvChannel get() = zapTarget?.takeIf { transition == Transition.SWITCHING } ?: channel
+
+    /** Plebz: the group the zap list is narrowed to; null: every channel. */
+    val viewedGroup: String? get() = group
 
     /** The programme airing on [channel] as last read ([followProgram]); null while none is known. */
     private var airing: LiveTvProgram? = null
@@ -207,6 +218,21 @@ class LivePlayerSession(
     /** The session left the player ([leaveWith]): what is still on its way is ignored. */
     private var leaving = false
     private var closed = false
+
+    /**
+     * Plebz: a TV in the background holds no stream: a paused one keeps its audio output, a bitstream's alone on the
+     * box's HDMI, and other apps stay silent. A kept session (Plex) opens again on return where it was
+     * ([heldEpoch]; null: at the live edge), and leaves the engine's pause alone ([reopening]): PlayerLifecycle paused
+     * it on leaving and plays it again if it played, before or after this opens it.
+     */
+    private var away = false
+    private var letGo = false
+    private var heldEpoch: Long? = null
+    private var reopening = false
+
+    /** Plebz: over since the app was left (Jellyfin, Emby): there is no stream to show in the guide's preview either. */
+    internal var endedAway = false
+        private set
 
     init {
         engine.setListener(object : PlayerEngineListener {
@@ -407,15 +433,16 @@ class LivePlayerSession(
         )
         if (targetEpoch == null) {
             val id = load(request)
-            if (enablePlaybackGuards && !timeShifted) armPlaybackGuards(watchSession, id, guardLead)
+            if (enablePlaybackGuards && !timeShifted && !away) armPlaybackGuards(watchSession, id, guardLead)
             return true
         }
         val generation = live.beginClockOpen(targetEpoch)
         val result = live.clockOpenResult(generation)
         val id = load(request)
         live.bindClockOpen(generation, id)
-        if (enablePlaybackGuards && !timeShifted) armPlaybackGuards(watchSession, id, guardLead)
-        if (!awaitClock) return true
+        if (enablePlaybackGuards && !timeShifted && !away) armPlaybackGuards(watchSession, id, guardLead)
+        // Plebz: in the background the stream was let go of again ([load]): no first frame comes.
+        if (!awaitClock || away) return true
         return withTimeoutOrNull(CLOCK_READY_TIMEOUT) { result.await() } ?: run {
             live.timeoutClockOpen(generation)
             Log.w(TAG) { "the time-shifted stream reported no first frame" }
@@ -427,12 +454,15 @@ class LivePlayerSession(
         val id = engine.load(request)
         loadId = id
         // Nothing plays while the device forbids video (a car's driving restrictions): the stream opens paused.
-        engine.setPaused(!playbackAllowed())
+        if (!reopening) engine.setPaused(!playbackAllowed())
+        reopening = false
+        // Plebz: a start, zap or recovery that was on its way as the app left.
+        if (away) letGoOfStream()
         return id
     }
 
     private fun follow(state: EngineState) {
-        if (closed) return
+        if (closed || letGo) return
         if (enablePlaybackGuards) {
             variantFallback.onState(state)
             stallGuard.onState(state)
@@ -502,7 +532,13 @@ class LivePlayerSession(
                 commitTimeline(it, stream)
             }
         }
-        sent.invokeOnCompletion { failure -> if (failure != null) Log.d(TAG, failure) { "live timeline report failed" } }
+        sent.invokeOnCompletion { failure ->
+            if (failure != null) Log.d(TAG, failure) { "live timeline report failed" }
+            // Plebz: the server ended the session: the player leaves with its reason instead of streaming on unseen.
+            if (failure is PlaybackSessionTerminatedException) {
+                scope.launch { if (live.session === session) leaveWith(stoppedByServerText(failure.reason)) }
+            }
+        }
         return sent
     }
 
@@ -630,6 +666,7 @@ class LivePlayerSession(
         // The controls name the channel tuned to from the press on, not the one going away while it opens.
         // Plebz: and the picture holds the channel going away until the new one shows (liveSwitching).
         zapFromLoad = loadId
+        zapTarget = target
         mutableInfo.update { it.copy(title = target.displayName, subtitle = null, liveSwitching = true) }
         scope.launch {
             val replacement = live.beginReplacement()
@@ -674,8 +711,9 @@ class LivePlayerSession(
                 adopt(session, streamOpen = true)
                 live.fallbackLevel = 0
                 committed = true
-                channelIndex = index
+                channelIndex = zapChannels.indexOfFirst { it.scopeKey == target.scopeKey }
                 playing = tuned
+                zapTarget = null
                 publishChannel()
                 startHeartbeat()
             } catch (cancelled: CancellationException) {
@@ -687,7 +725,10 @@ class LivePlayerSession(
                 notice(T.liveTv.channelSwitchFailed(localizedErrorReason(failure)))
             } finally {
                 // Not switched (failed, or nothing to switch to) and no other zap since: back to the channel playing.
-                if (!committed && owns(lease, Transition.SWITCHING)) publishTitle()
+                if (!committed && owns(lease, Transition.SWITCHING)) {
+                    zapTarget = null
+                    publishTitle()
+                }
                 // Plebz: not switched, the old channel plays on: its picture is free again. Switched, the hold ends with
                 // the new channel's first frame (onEngineState). A later zap holds the picture itself.
                 if (!committed && owns(lease, Transition.SWITCHING)) mutableInfo.update { it.copy(liveSwitching = false) }
@@ -732,6 +773,17 @@ class LivePlayerSession(
         publishChannel()
         // A group without the channel playing tunes its first one, as Plebz 2.x's group pick does.
         if (channelIndex < 0) switchChannel(-channelIndex)
+    }
+
+    /**
+     * Plebz: the zap list as the guide narrows it now ([group]; null: every channel), before its preview goes full
+     * screen. Never tunes: a group without the channel on leaves the list as it is.
+     */
+    fun followGuide(group: String?) {
+        if (closed || group == this.group || group != null && group != viewed.lineup?.trim()) return
+        this.group = group
+        channelIndex = zapChannels.indexOfFirst { it.scopeKey == channel.scopeKey }
+        publishChannel()
     }
 
     /** The strip's channels (the zap list), the one playing in it and the groups, with the guide as last read. */
@@ -1177,22 +1229,56 @@ class LivePlayerSession(
             stopHeartbeat()
             engine.setPaused(true)
             sendTimeline(LiveTimelineState.STOPPED)
+            away = true
+            letGoOfStream()
             return
         }
         live.resumeTimelineOnResume = heartbeat != null
         stopHeartbeat()
+        if (!tv) return
+        away = true
+        heldEpoch = null
+        if (loadId == 0L || mutableInfo.value.failure != null) return
+        // An IPTV channel's window is its provider's archive: one watched live goes on live.
+        val goesOnLive = live.session is com.edde746.plezy.iptv.IptvPlaybackSession && live.atLiveEdge
+        if (live.captureBuffer != null && !goesOnLive) heldEpoch = currentPositionEpoch()
+        letGoOfStream()
+    }
+
+    /** Plebz: the engine unloads the stream: its decoders and audio output go back to the system. */
+    private fun letGoOfStream() {
+        stallGuard.disarm()
+        variantFallback.disarm()
+        letGo = true
+        engine.stop()
+    }
+
+    /** Plebz: the stream [letGoOfStream] ended opens again where it was held, else at the live edge. */
+    private fun reopenAfterBackground() {
+        val epoch = heldEpoch
+        scope.launch {
+            reopening = true
+            if (epoch != null && runLiveSeek(epoch)) return@launch
+            reopening = true
+            reopenCurrentCopy("held in the background", budgetTaken = true)
+        }
     }
 
     private fun onForeground() {
         if (closed) return
+        val reopens = letGo
+        away = false
+        letGo = false
         if (live.exitOnResume) {
             live.exitOnResume = false
+            endedAway = true
             leave(null)
             return
         }
         val resume = live.resumeTimelineOnResume
         live.resumeTimelineOnResume = false
         if (resume && live.session != null) startHeartbeat()
+        if (reopens) reopenAfterBackground()
     }
 
     // The transition gate: one start, zap or recovery owns the stream at a time.

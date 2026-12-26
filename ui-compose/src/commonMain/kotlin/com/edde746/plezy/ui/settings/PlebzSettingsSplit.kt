@@ -58,6 +58,8 @@ internal fun PlebzTvSplit(app: AppSession, route: Route, listWidth: Dp, paneRoot
     }
     // The hub alone shows the first topic's page: picked anew in the navigation, the column starts there too.
     if (route == Route.Settings) remember(selection) { selection.startAnew() }
+    // A topic's own screen opened from elsewhere (the hint to connect Simkl again): the column stands on its topic.
+    if (paneRoot && route != Route.Settings) remember(selection) { plebzTopicOf(route)?.let(selection::standOn) }
     // A page opened from the first topic's page closed again: the cursor goes back into that page.
     val backInPane = remember { selection.inPane }
     val places = LocalPlebzPlaces.current

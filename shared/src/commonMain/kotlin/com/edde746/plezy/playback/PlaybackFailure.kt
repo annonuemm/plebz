@@ -28,6 +28,9 @@ sealed interface PlaybackFailure {
 
     /** The server answered HTTP 500 for the file (Plex: a bandwidth or transcode limit likely refused the session). */
     data class ServerLimit(override val transcodeOffered: Boolean) : PlaybackFailure
+
+    /** Plebz: the server ended the session it streamed to (an admin's stop, paused too long); [reason] in its words. */
+    data class StoppedByServer(val reason: String?) : PlaybackFailure
 }
 
 /** The failure as the player words it (its error card's message). */
@@ -44,7 +47,18 @@ internal val PlaybackFailure.displayText: String
         }
         is PlaybackFailure.Server -> message
         is PlaybackFailure.ServerLimit -> T.messages.serverLimitBody
+        is PlaybackFailure.StoppedByServer -> stoppedByServerText(reason)
     }
+
+/** Plebz: that the server ended the playback, with the admin's [reason] when it gave one. */
+internal fun stoppedByServerText(reason: String?): String {
+    val said = reason?.substringAfter(PLEX_ADMIN_STOP)?.trim()?.take(MAX_REASON)
+    return if (said.isNullOrEmpty()) T.messages.serverStoppedBody else T.messages.serverStoppedReason(reason = said)
+}
+
+/** What Plex puts before the words an admin typed. */
+private const val PLEX_ADMIN_STOP = "Admin terminated playback with reason:"
+private const val MAX_REASON = 200
 
 private fun httpText(status: Int): String = when (status) {
     403, 410 -> T.player.error.expired

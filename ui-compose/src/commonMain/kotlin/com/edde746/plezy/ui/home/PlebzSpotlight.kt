@@ -3,6 +3,7 @@ package com.edde746.plezy.ui.home
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.core.animateFloatAsState
+import com.edde746.plezy.ui.components.plebzSeriesFilledSettled
 import com.edde746.plezy.ui.components.plebzTmdbFilledSettled
 import com.edde746.plezy.ui.components.plebzTmdbFilled
 import androidx.compose.animation.AnimatedContent
@@ -250,7 +251,9 @@ internal fun PlebzSpotlightInfo(
             return@AnimatedContent
         }
         // Plebz: TMDB's logo and summary where the server or catalog had none.
-        val (filled, tmdbSettled) = shown.plebzTmdbFilledSettled()
+        val (tmdbFilled, tmdbSettled) = shown.plebzTmdbFilledSettled()
+        // Plebz: the series' description where the episode has none.
+        val (filled, seriesSettled) = tmdbFilled.plebzSeriesFilledSettled()
         // Plebz: the words show all at once (the user's call 2026-12-18): held back until the detail and TMDB have
         // answered and the logo has loaded or failed, at most SPOTLIGHT_WAIT_MS; the name only where no logo came.
         val logo = filled.logo
@@ -258,7 +261,7 @@ internal fun PlebzSpotlightInfo(
         var revealed by remember(shown.id) { mutableStateOf(false) }
         var nameOnly by remember(shown.id) { mutableStateOf(false) }
         val waitingNow by rememberUpdatedState(waiting)
-        val tmdbSettledNow by rememberUpdatedState(tmdbSettled)
+        val tmdbSettledNow by rememberUpdatedState(tmdbSettled && seriesSettled)
         val logoDoneNow by rememberUpdatedState(logoDone)
         LaunchedEffect(shown.id) {
             withTimeoutOrNull(SPOTLIGHT_WAIT_MS) { snapshotFlow { !waitingNow && tmdbSettledNow && logoDoneNow }.first { it } }

@@ -13,6 +13,28 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.1.1 (Build 1010)
+
+### Simkl: bitte einmal neu verbinden
+- Plebz hat jetzt einen eigenen Zugang bei Simkl. Wenn du Simkl nutzt, verbinde es einmal neu: Einstellungen → Dienste → Simkl. Plebz erinnert dich beim Start daran.
+- Bei Simkl geht nichts verloren. Was du bis dahin schaust, wird danach nachgetragen. Nur die Simkl-Merkliste lässt sich so lange nicht ändern.
+
+### Live-TV
+- Senderliste und Vollbild merken sich Sender und Gruppe voneinander: Nach dem Vollbild steht die Liste da, wo du zuletzt warst.
+- Die Programmübersicht lädt jetzt auch bei Anbietern, die auf eine andere Adresse weiterleiten.
+
+### Ton am Fernseher
+- Verlässt du Plebz, gibt die App den Ton schneller für andere Apps frei.
+- Mehrkanalton wird so ausgegeben, dass mehr Geräte damit zurechtkommen.
+
+### Weiterschauen
+- Derselbe Film steht nicht mehr doppelt da, wenn er auf dem Server verschieden geschrieben ist.
+- Hat eine Folge keine Beschreibung, zeigt Plebz die der Serie.
+
+### Behoben
+- Beendet der Server eine Wiedergabe, hält Plebz an und zeigt den Grund.
+- Ist Dolby Vision ausgeschaltet, steht das Zeichen „DV“ nicht mehr an Titeln, die in HDR laufen.
+
 ## 2.1.0 (Build 1006)
 
 **Frohe Weihnachten und einen guten Rutsch ins neue Jahr!**

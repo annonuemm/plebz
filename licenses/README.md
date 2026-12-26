@@ -19,7 +19,7 @@ Each app takes the groups `apps.json` gives it:
 |---|---|---|
 | `common` | all | the shared core's libraries, the player's video shaders (NVIDIA Image Scaling, ArtCNN, Anime4K) |
 | `compose` | Android, Windows, Linux | Compose Multiplatform, AndroidX and the JVM libraries |
-| `android` | Android | the Android app's own libraries |
+| `android` | Android | the Android app's own libraries, and Plebz itself (the GPL's text) |
 | `desktop` | Windows, Linux | Skiko's native library with the libraries Skia builds in, and the desktop app's JVM libraries |
 | `windows` | Windows | Skia's Direct3D libraries and PartitionAlloc, the bundled OpenJDK |
 | `linux` | Linux | Skia's FreeType, piex, DNG SDK and Vulkan Memory Allocator, JetBrains Runtime, dbus-java, the Ubuntu libraries libmpv links (in every Linux package) and the Flatpak's Noto Sans |

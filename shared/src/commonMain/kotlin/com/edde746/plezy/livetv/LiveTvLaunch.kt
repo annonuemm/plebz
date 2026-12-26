@@ -38,6 +38,8 @@ data class LiveTvLaunch(
     // Plebz: a programme picked from the provider's archive (IPTV catch-up): the first tune opens at this moment (epoch
     // seconds) instead of the live edge, without the watch-from-start question.
     val startAtEpoch: Long? = null,
+    // Plebz: the guide's group the channel was picked in (its lineup): the zap list starts narrowed to it; null: every channel.
+    val group: String? = null,
 ) {
     /** [channel]'s position in [channels]. */
     val channelIndex: Int get() = channels.indexOfFirst { it.scopeKey == channel.scopeKey }
@@ -88,6 +90,8 @@ fun liveTvLaunch(
     startPosition: LiveTvStartPosition = LiveTvStartPosition.ASK,
     // Plebz: catch-up's start ([LiveTvLaunch.startAtEpoch]).
     startAtEpoch: Long? = null,
+    // Plebz: the guide's group ([LiveTvLaunch.group]).
+    group: String? = null,
 ): LiveTvLaunchResult {
     val server = liveTvServerFor(servers, channel) ?: return LiveTvLaunchResult.Failed(T.liveTv.serverUnavailable)
     val backend = client(server.serverId) ?: return LiveTvLaunchResult.Failed(T.liveTv.serverNotConnected)
@@ -106,6 +110,7 @@ fun liveTvLaunch(
             startPosition = startPosition,
             item = liveTvChannelItem(channel, backend.backend, server.serverId.value),
             startAtEpoch = startAtEpoch,
+            group = group,
         ),
     )
 }

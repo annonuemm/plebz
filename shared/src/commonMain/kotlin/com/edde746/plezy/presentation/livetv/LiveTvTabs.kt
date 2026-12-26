@@ -18,6 +18,12 @@ interface LiveTvGuideTab {
     /** Focuses [channel]'s row; a request made while the guide loads waits for the load. */
     fun jumpToChannel(channel: LiveTvChannel)
 
+    /**
+     * Plebz: the cursor goes to [channel]'s row, scrolled into view, where a live player left on it returns to the
+     * guide. In the row it stays on the airings when it was on one, and asks for no focus.
+     */
+    fun followPlayer(channel: LiveTvChannel)
+
     /** Shows the window [program] airs in and focuses its block on [channel]'s row. */
     fun jumpToProgram(channel: LiveTvChannel, program: LiveTvProgram)
 }

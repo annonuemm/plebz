@@ -228,10 +228,14 @@ private fun List<Route>.paneRoot(): Boolean =
     size <= 2 && first() == Route.Settings && last().let { TopLevelDestination.owner(it) == TopLevelDestination.SETTINGS || it is Route.ProfilePicker }
 
 /** Plebz: this is the page a topic of the settings' column opens ([PlebzTopic]), not one opened from such a page. */
-private fun Route.isPlebzTopic(): Boolean = when (this) {
-    is Route.SettingsPage -> arg == null && PlebzTopic.ofPage(page) != null
-    Route.IptvSources, Route.Services -> true
-    else -> false
+private fun Route.isPlebzTopic(): Boolean = plebzTopicOf(this) != null
+
+/** Plebz: the topic whose own page [route] is, else null. */
+internal fun plebzTopicOf(route: Route): PlebzTopic? = when (route) {
+    is Route.SettingsPage -> if (route.arg == null) PlebzTopic.ofPage(route.page) else null
+    Route.IptvSources -> PlebzTopic.IPTV
+    Route.Services -> PlebzTopic.SERVICES
+    else -> null
 }
 
 /**
@@ -315,6 +319,15 @@ internal class HubSelection {
         keepCursor = false
         firstItem = 0
         firstItemOffset = 0
+    }
+
+    /** [topic]'s page came without its row: the row is the one on show, and the cursor goes there. */
+    fun standOn(topic: PlebzTopic) {
+        if (id == topic.rowId) return
+        id = topic.rowId
+        focusedRow = null
+        inPane = false
+        awaitingPage = true
     }
 
     fun enter() {

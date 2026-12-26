@@ -39,9 +39,9 @@ fun MediaItem.plebzSpotlightFacts(): String? {
 /**
  * Plebz: structured facts and credits for the TV right-hand detail panel (Plebz 2.x's `OckerDetailPanel`): year, kind,
  * content rating, running time, edition, rating, up to two genres, and director/studio/cast credits where present on
- * the item.
+ * the item. The dynamic range is the one that plays, with the "Disable Dolby Vision" switch as [dolbyVisionDisabled] says.
  */
-fun MediaItem.plebzPanelDetails(): PlebzPanelDetails {
+fun MediaItem.plebzPanelDetails(dolbyVisionDisabled: Boolean = false): PlebzPanelDetails {
     val episode = kind == MediaKind.EPISODE
     val episodeSubtitle = if (episode) {
         val code = formatEpisodeCode(parentIndex, index)
@@ -62,8 +62,9 @@ fun MediaItem.plebzPanelDetails(): PlebzPanelDetails {
     val videoStream = version?.parts?.firstNotNullOfOrNull { part -> part.streams.firstOrNull { it.kind == MediaStreamKind.VIDEO } }
     val dynamicRange = when {
         videoStream == null -> null
-        videoStream.dolbyVision -> "DV"
-        videoStream.hdr -> "HDR"
+        videoStream.playsDolbyVision(dolbyVisionDisabled) -> "DV"
+        videoStream.hdr10Plus -> "HDR10+"
+        videoStream.hdr || videoStream.dolbyVision -> "HDR"
         else -> null
     }
     val qualityBadge = listOfNotNull(resolution, dynamicRange).joinToString(SPOTLIGHT_SEPARATOR).ifEmpty { null }

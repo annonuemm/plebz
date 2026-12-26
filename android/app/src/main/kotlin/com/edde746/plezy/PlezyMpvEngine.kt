@@ -27,6 +27,7 @@ import java.io.File
 class PlezyMpvEngine private constructor(
     val mpv: MpvPlayerEngine,
     private val diagnostics: PlaybackDiagnostics,
+    private val audioRelease: AudioOutputRelease,
 ) : PlayerEngine by mpv {
     constructor(
         context: Context,
@@ -37,11 +38,12 @@ class PlezyMpvEngine private constructor(
         events: MpvEngineEvents,
         // Plebz: true for Live TV playback engines so Live-Puffer mpv config applies instead of upstream's 6s pause.
         live: Boolean = false,
-    ) : this(context, PlaybackDiagnostics(context, PlaybackDiagnostics.PLAYER_MPV), settings, tv, subtitleFonts, extraOptions, events, live)
+    ) : this(context, PlaybackDiagnostics(context, PlaybackDiagnostics.PLAYER_MPV), AudioOutputRelease(), settings, tv, subtitleFonts, extraOptions, events, live)
 
     private constructor(
         context: Context,
         diagnostics: PlaybackDiagnostics,
+        audioRelease: AudioOutputRelease,
         settings: DeviceSettings,
         tv: Boolean,
         subtitleFonts: AndroidSubtitleFonts?,
@@ -57,12 +59,13 @@ class PlezyMpvEngine private constructor(
                 tv,
                 subtitleFonts,
                 if (live) extraOptions else verifiedTls(context) + extraOptions,
-                diagnosed(events, diagnostics),
+                audioRelease.following(diagnosed(events, diagnostics)),
                 live,
                 DeviceOutput.dolbyDigital(context, settings, tv),
             ),
         ),
         diagnostics,
+        audioRelease,
     )
 
     override fun setListener(listener: PlayerEngineListener?) {
@@ -70,6 +73,7 @@ class PlezyMpvEngine private constructor(
             listener?.let {
                 PlayerEngineListener { state ->
                     diagnostics.update(state)
+                    audioRelease.passthrough = state.audioPassthrough
                     it.onState(state)
                 }
             },
@@ -77,6 +81,7 @@ class PlezyMpvEngine private constructor(
     }
 
     override fun release() {
+        audioRelease.released()
         mpv.release()
         diagnostics.released()
     }
@@ -133,8 +138,8 @@ class PlezyMpvEngine private constructor(
             volumeMax = MpvStartup.volumeMax(settings)
             logLevel = MpvStartup.logLevel(settings.debugLogging)
             // Plebz: apply Live-Puffer startup properties for Live TV engines; VOD engines reconnect a hung stream after
-            // 15 s (MpvStartup.vodUserConfig).
-            userConfig = if (live) MpvStartup.liveUserConfig(settings, dolbyDigital) else MpvStartup.vodUserConfig(settings, dolbyDigital)
+            // 15 s (MpvStartup.vodUserConfig). On a TV both send decoded sound as 16-bit PCM (MpvStartup.TV_PCM_OUTPUT).
+            userConfig = if (live) MpvStartup.liveUserConfig(settings, dolbyDigital, tv) else MpvStartup.vodUserConfig(settings, dolbyDigital, tv)
             log = MpvLog.engine
             this.events = events
         }

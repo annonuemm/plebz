@@ -4,9 +4,11 @@ package com.edde746.plezy.iptv
 // xmltv_stream_reader.dart: downloads read piece by piece, unpacked and decoded as they arrive.
 
 import com.edde746.plezy.net.readBody
+import com.edde746.plezy.playback.resolve.StreamResolver
 import com.edde746.plezy.trackers.ids.gunzip
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
+import io.ktor.http.HttpHeaders
 import io.ktor.http.decodeURLPart
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
@@ -23,11 +25,28 @@ import kotlinx.io.readByteArray
 /**
  * Streams [url] to [consume] piece by piece until it ends or [consume] answers false: a web address, or a `file:`
  * address (a playlist copied into the app's storage). Throws [IptvLoadException] for an answer other than 2xx.
+ *
+ * The shared client follows every redirect but one from https to http, which it leaves standing for the sake of the
+ * media servers' tokens. IPTV panels send their guides and playlists on that way all the time, and no such token goes
+ * along here, so that hop is followed too, at most [StreamResolver.MAX_REDIRECTS] times.
  */
 internal suspend fun HttpClient.iptvDownload(url: String, consume: (ByteArray, Int, Int) -> Boolean) {
     if (url.startsWith("file:")) return readLocalFile(url, consume)
-    prepareGet(url).execute { response ->
+    var address = url
+    repeat(StreamResolver.MAX_REDIRECTS + 1) {
+        address = iptvHop(url, address, consume) ?: return
+    }
+    throw IptvLoadException("${iptvUrlLabel(url)} sent more than ${StreamResolver.MAX_REDIRECTS} redirects")
+}
+
+/** Streams [address], where [url]'s redirects led, to [consume]; answers where it sends on instead, null once read. */
+private suspend fun HttpClient.iptvHop(url: String, address: String, consume: (ByteArray, Int, Int) -> Boolean): String? =
+    prepareGet(address).execute { response ->
         val status = response.status.value
+        val location = response.headers[HttpHeaders.Location]
+        if (status in StreamResolver.REDIRECTS && location != null) {
+            StreamResolver.redirectTarget(response.call.request.url, location, allowDowngrade = true)?.let { return@execute it.toString() }
+        }
         // Not read: an error page can be as large as anything else.
         if (status !in 200..299) throw IptvLoadException("${iptvUrlLabel(url)} answered HTTP $status")
         response.readBody { body ->
@@ -39,8 +58,8 @@ internal suspend fun HttpClient.iptvDownload(url: String, consume: (ByteArray, I
                 if (read > 0 && !consume(chunk, 0, read)) break
             }
         }
+        null
     }
-}
 
 /** [url]'s whole answer as text: unpacked when it is gzip or xz, decoded as UTF-8, at most [maxBytes] either way. */
 internal suspend fun HttpClient.iptvText(url: String, maxBytes: Long): String {

@@ -8,11 +8,18 @@ package com.edde746.plezy.app
  * Getters rather than constants, so the code they guard is not dead code to the compiler.
  */
 object PlebzFork {
-    /** The Plezy release this app is merged up to (branch `upstream`, tag `upstream/<version>`), for About. */
+    /** The Plezy release this app is merged up to (branch `upstream`, tag `upstream/<version>`); shown nowhere. */
     const val UPSTREAM_VERSION: String = "3.0.0 Beta 12"
 
     /** The app's name in this fork. */
     const val APP_NAME: String = "Plebz"
+
+    /**
+     * What the app calls itself to every server (Plex's product, Jellyfin's and Emby's client, the User-Agent), so an
+     * admin sees Plebz and not Plezy (the user's call, 2026-12-26; "Plezy" until 2.1.0). The device ids stay, sign-ins hang
+     * on them. Keys that data is kept under stay Plezy's too (`JellyfinAccountPreferences.DISPLAY_PREFERENCES_CLIENT`).
+     */
+    const val CLIENT_NAME: String = APP_NAME
 
     /** The scheme of the app's own links (Plezy's `plezy://`), as in the manifest's `linkScheme`. */
     const val LINK_SCHEME: String = "plebz"

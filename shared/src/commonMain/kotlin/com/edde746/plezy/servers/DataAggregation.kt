@@ -237,14 +237,16 @@ class DataAggregationService(
     private suspend fun deduplicateContinueWatching(items: List<MediaItem>): ContinueWatchingRows {
         if (items.size < 2) return ContinueWatchingRows(items, emptyMap())
 
-        val buckets = items.map(::titleBucket)
-        val duplicateBuckets = buckets.filterNotNull().groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        // Plebz: rows alike by any bucket, not by one spelling of the title.
+        val buckets = items.map(::plebzLikenessBuckets)
+        val duplicateBuckets = buckets.flatten().groupingBy { it }.eachCount().filterValues { it > 1 }.keys
         if (duplicateBuckets.isEmpty()) return ContinueWatchingRows(items, emptyMap())
+        val alike = buckets.map { own -> own.any { it in duplicateBuckets } }
 
         val identityKeys: List<Set<String>> = coroutineScope {
             val externalIdLoads = HashMap<String, Deferred<ExternalIds?>>()
             val loads = items.mapIndexed { index, item ->
-                if (buckets[index] !in duplicateBuckets) return@mapIndexed null
+                if (!alike[index]) return@mapIndexed null
                 val external = externalIdsLoad(item, externalIdLoads)
                 async { identityKeysOf(item, external?.await()) }
             }
@@ -257,7 +259,7 @@ class DataAggregationService(
         val result = mutableListOf<MediaItem>()
         for ((index, item) in items.withIndex()) {
             val keys = identityKeys[index]
-            if (buckets[index] !in duplicateBuckets || keys.isEmpty()) {
+            if (!alike[index] || keys.isEmpty()) {
                 result += item
                 continue
             }
@@ -305,15 +307,22 @@ class DataAggregationService(
         return winner
     }
 
-    private fun titleBucket(item: MediaItem): String? {
-        val scope = identityScope(item) ?: return null
-        val title = when (item.kind) {
-            MediaKind.EPISODE, MediaKind.SEASON -> item.grandparentTitle ?: item.parentTitle ?: item.title
-            else -> item.title
+    /**
+     * Plebz: what makes two rows worth asking their servers for ids: the title or original title without spaces and
+     * punctuation ("LifeHack", "Life Hack"), or one guid (a title in two languages). Only the ids then merge them. Plezy
+     * asked for one spelling and left such copies apart.
+     */
+    private fun plebzLikenessBuckets(item: MediaItem): Set<String> {
+        val scope = identityScope(item) ?: return emptySet()
+        val titles = when (item.kind) {
+            MediaKind.EPISODE, MediaKind.SEASON -> listOf(item.grandparentTitle ?: item.parentTitle ?: item.title)
+            else -> listOf(item.title, item.originalTitle)
         }
-        val normalized = title?.trim()?.lowercase()?.replace(WHITESPACE, " ")
-        if (normalized.isNullOrEmpty()) return null
-        return "$scope:$normalized"
+        return titles.mapNotNullTo(LinkedHashSet()) { title ->
+            val lower = title?.trim()?.lowercase().orEmpty()
+            // A title of signs alone keeps them.
+            lower.filter { it.isLetterOrDigit() }.ifEmpty { lower }.takeIf { it.isNotEmpty() }?.let { "$scope:title:$it" }
+        }.apply { guidKey(item, scope)?.let(::add) }
     }
 
     /** The external ids of [item]'s show or movie, one request per global key; null when nothing can be asked. */
@@ -347,12 +356,12 @@ class DataAggregationService(
             externalIds.tvdb?.let { keys += "$scope:tvdb:$it" }
             externalIds.anidb?.let { keys += "$scope:anidb:$it" }
         }
-        stableMediaGuid(item.guid)?.let { guid ->
-            val guidScope = if (item.kind == MediaKind.EPISODE) "episode" else scope
-            keys += "$guidScope:guid:$guid"
-        }
+        guidKey(item, scope)?.let(keys::add)
         return keys
     }
+
+    private fun guidKey(item: MediaItem, scope: String): String? =
+        stableMediaGuid(item.guid)?.let { "${if (item.kind == MediaKind.EPISODE) "episode" else scope}:guid:$it" }
 
     private fun identityScope(item: MediaItem): String? = when (item.kind) {
         MediaKind.EPISODE, MediaKind.SEASON, MediaKind.SHOW -> "show"
@@ -764,7 +773,6 @@ class DataAggregationService(
     }
 
     private companion object {
-        val WHITESPACE = Regex("\\s+")
 
         // Plebz: a filmography only needs to know what is there; a prolific actor's 600 titles on one server say it.
         const val PERSON_TITLE_PAGE_SIZE = 200

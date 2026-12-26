@@ -38,7 +38,7 @@ data class TrackerConfig(
  * The services this build can connect, in [TrackerService] order: each one whose registration [config] carries.
  * Trakt, Simkl and MDBList need their client ids, MyAnimeList its client id (for refreshes) and the relay, AniList the
  * relay. A service left out is reported as unavailable, never half-offered. Every request names the app as
- * `plezy/<appVersion>` (Simkl's identity parameters too), and the providers log into Plezy's log.
+ * `plebz/<appVersion>` (Simkl's identity parameters too), and the providers log into Plezy's log.
  */
 fun trackerProviders(http: HttpClient, config: TrackerConfig, appVersion: String): List<TrackerProvider> {
     val setup = trackerSetup(http, appVersion)
@@ -75,8 +75,8 @@ internal object TrackerLog : TrackerLogger {
     private const val TAG = "trackers"
 }
 
-/** How Plezy names itself to the services: Simkl's `app-name` and every request's user agent. */
-private const val APP_NAME = "plezy"
+/** How the app names itself to the services: Simkl's `app-name` and every request's user agent. Plebz: its own name. */
+private const val APP_NAME = "plebz"
 
 /** The version named when the build has none. */
 private const val UNKNOWN_VERSION = "unknown"

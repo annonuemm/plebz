@@ -148,6 +148,7 @@ import com.edde746.plezy.presentation.navigation.LiveTvOffer
 import com.edde746.plezy.presentation.navigation.NavigationTabs
 import com.edde746.plezy.presentation.navigation.PlezyNavigator
 import com.edde746.plezy.presentation.navigation.Route
+import com.edde746.plezy.presentation.navigation.isAccountGate
 import com.edde746.plezy.presentation.navigation.ShellAvailability
 import com.edde746.plezy.presentation.navigation.ShellStore
 import com.edde746.plezy.presentation.navigation.TopLevelDestination
@@ -480,6 +481,14 @@ class AppSession(
         scope = scope,
     )
 
+    /** Plebz: a series' description for its episodes without one: the server's, else TMDB's where the user has a key. */
+    val plebzSeriesSummaries = com.edde746.plezy.presentation.browse.PlebzSeriesSummaries { ref ->
+        val client = checkNotNull(servers.manager.client(ServerId(ref.serverId))) { "The server isn't connected" }
+        val series = checkNotNull(client.fetchItem(ref.seriesId)) { "The series wasn't found" }
+        series.summary?.takeIf { it.isNotBlank() }
+            ?: com.edde746.plezy.tmdb.TmdbSubject.forItem(series)?.let { plebzTmdb.resolve(it).summary }
+    }
+
     init {
         scope.launch {
             plebzTmdbOn.value = graph.data.deviceSettings.value(AppSettings.tmdbFillIn)
@@ -560,7 +569,9 @@ class AppSession(
                 links.report(T.plebzLiveTv.reminderChannelGone(channel = reminder.channelTitle))
                 return@launch
             }
-            when (val result = liveTvLaunch(liveServers.entries, liveServers::client, channel, channels)) {
+            // Over the guide it zaps through the guide's group, as the guide's own tune.
+            val group = shownLiveTv()?.takeIf { navigator.stacks.value.current.lastOrNull { it != Route.Player } == Route.LiveTv }?.screen?.state?.value?.selectedGroup
+            when (val result = liveTvLaunch(liveServers.entries, liveServers::client, channel, channels, group = group)) {
                 is LiveTvLaunchResult.Ready -> playLive(result.launch)
                 is LiveTvLaunchResult.Failed -> links.report(result.message)
             }
@@ -995,11 +1006,14 @@ class AppSession(
         // Plebz: with no box on screen (a phone on its side) the tune opens the player.
         if (!guidePreview || cast.sender.casting || !playbacks.hasPreviewHost) return playLive(launch)
         val request = PlayRequest.Live(launch, liveTvServerStandIns(servers.store.liveTvServers()))
-        if (playbacks.previewPlays(request)) playbacks.promotePreview() else playbacks.play(request, preview = true)
+        if (playbacks.previewPlays(request)) playbacks.promotePreview(launch.group) else playbacks.play(request, preview = true)
     }
 
     /** Plebz: shows the player over the guide's preview (a phone's band tapped, the phone turned on its side). */
-    fun promotePreview(): Boolean = playbacks.promotePreview()
+    fun promotePreview(): Boolean = playbacks.promotePreview(shownLiveTv()?.screen?.state?.value?.selectedGroup)
+
+    /** Plebz: the Live TV destination's stores while its route is on a stack. */
+    private fun shownLiveTv(): LiveTvScreen? = navigator.retained(Route.LiveTv, LIVE_TV) as? LiveTvScreen
 
     /** Plebz: the channel the guide's preview plays, or null. */
     fun previewChannel(): com.edde746.plezy.livetv.LiveTvChannel? = playbacks.previewChannel()
@@ -1127,7 +1141,7 @@ class AppSession(
             host = host,
             parentScope = parent,
             copyPreference = plebzBestCopy,
-            dolbyVisionDisabled = { plebzDolbyVisionOff.value },
+            dolbyVisionDisabled = { cardOptions.value.dolbyVisionDisabled },
             friendsWatched = ::plebzFriendsWatched,
         )
     }
@@ -1422,6 +1436,12 @@ class AppSession(
         .also { playbacks.roomRelease = it::releasePlayer }
         // Plebz: Back from a live player over the guide returns its picture to the guide's preview box.
         .also { playbacks.keepAsPreview = { guidePreview && navigator.stacks.value.current.lastOrNull { it != Route.Player } == Route.LiveTv } }
+        // Plebz: and the guide is on the channel and group the player was left on, as in Plebz 1.x.
+        .also {
+            playbacks.liveLeft = { channel, group ->
+                if (navigator.stacks.value.current.lastOrNull { it != Route.Player } == Route.LiveTv) shownLiveTv()?.screen?.followPlayer(channel, group)
+            }
+        }
 
     /** The Watch Together screen's store ([Route.WatchTogether]), kept while its route is on a stack; null for another route. */
     fun watchTogether(route: Route): WatchTogetherStore? = watch.store(route)
@@ -1530,9 +1550,9 @@ class AppSession(
     private fun <T> setting(setting: DeviceSetting<T>): StateFlow<T> =
         graph.data.deviceSettings.observe(setting).stateIn(scope, SharingStarted.Eagerly, setting.default)
 
-    // Plebz: the Explore detail page's copy order and the Dolby Vision switch it weighs DV by, one reader each.
+    // Plebz: the Explore detail page's copy order. The Dolby Vision switch it weighs DV by is in [cardOptions], read from
+    // the start: read here at its first use, it said "off" to the first page.
     private val plebzBestCopy by lazy { setting(AppSettings.bestCopyPreference) }
-    private val plebzDolbyVisionOff by lazy { setting(AppSettings.disableDolbyVision) }
 
     /** Plebz: the UltraBlur colours of the focused title's picture, for the TV ground of Home and Explore. */
     val ultraBlur: UltraBlurSource = UltraBlurSource { firstPlex(servers.store.state.value.onlineServerIds.mapNotNull(servers.store::client)) }
@@ -1544,7 +1564,7 @@ class AppSession(
             listOf(
                 AppSettings.hideSpoilers, AppSettings.showEpisodeNumberOnCards, AppSettings.showWatchedIndicators, AppSettings.showUnwatchedCount,
                 // Plebz
-                AppSettings.continueWatchingPosterMode,
+                AppSettings.continueWatchingPosterMode, AppSettings.disableDolbyVision,
             ),
         ),
     ) { appearance, values ->
@@ -1552,6 +1572,7 @@ class AppSession(
             appearance.episodePosterMode, values[1] as Boolean, values[0] as Boolean, values[2] as Boolean, values[3] as Boolean,
             // Plebz: Continue Watching's own picture.
             continueWatchingPosterMode = (values[4] as ContinueWatchingPosterMode).resolve(appearance.episodePosterMode),
+            dolbyVisionDisabled = values[5] as Boolean,
         )
     }.stateIn(scope, SharingStarted.Eagerly, CardOptions())
 
@@ -2491,6 +2512,29 @@ class AppSession(
         return true
     }
 
+    private val plebzSimklReconnect = com.edde746.plezy.trackers.PlebzSimklReconnect(graph.trackers.accounts, graph.data.deviceSettings)
+
+    /**
+     * Plebz: the active profile while it still has to be told to connect Simkl again, else null; never over the player,
+     * the profile picker or the first run.
+     */
+    val plebzSimklReconnectDue: Flow<String?> = plebzSimklReconnect.due(
+        combine(profiles.active, navigator.stacks) { profile, stacks ->
+            profile?.id?.takeIf { Route.Player !in stacks && stacks.current.none { it.isAccountGate } }
+        },
+    )
+
+    /**
+     * Plebz: [profileId] answered the hint to connect Simkl again. With [connect], Services opens with the sign-in's code
+     * ([pointer]: in the browser too).
+     */
+    fun plebzSimklReconnectAnswered(profileId: String, connect: Boolean, pointer: Boolean) {
+        scope.launch { plebzSimklReconnect.told(profileId) }
+        if (!connect || !openSettings()) return
+        navigator.navigate(Route.Services)
+        services(Route.Services)?.plebzReconnectWhenRead(TrackerService.SIMKL, pointer)
+    }
+
     /** Home's user menu: the other profiles to switch to, Manage profiles, Settings, Log out. */
     val userMenu = UserMenuStore(profiles, removal, servers.connections, servers.bindings, onboarding.pin, onboarding, { openSettings() }, scope)
 
@@ -2957,7 +3001,9 @@ class AppSession(
         scoringTrackers = { scoringTrackerConnected.value },
         downloads = downloads?.let { ControllerDetailDownloads(it.controller, it.detail) },
         shuffle = playQueues::launchShuffledShow,
-        previewTracks = { item, client, fetched -> previewDetailTracks(item, client, versionPreferences, fetched) },
+        previewTracks = { item, client, fetched ->
+            previewDetailTracks(item, client, versionPreferences, fetched, cardOptions.value.dolbyVisionDisabled)
+        },
         savedVersion = { item -> versionPreferences.saved(item)?.resolveIndex(item.mediaVersions.orEmpty()) },
         currentQuality = { playbacks.defaultQuality() },
         trackInvalidations = graph.data.deviceSettings.observe(AppSettings.mediaVersionPreferences).drop(1),

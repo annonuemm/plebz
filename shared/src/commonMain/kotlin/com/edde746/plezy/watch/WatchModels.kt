@@ -1,5 +1,6 @@
 package com.edde746.plezy.watch
 
+import com.edde746.plezy.app.PlebzFork
 import party.openwatch.Candidate
 import party.openwatch.Connection
 import party.openwatch.Control
@@ -131,5 +132,5 @@ internal fun watchDisplayName(name: String): String {
 /** This choice in [room]: one key per epoch and file, so the room opens each choice once. */
 internal fun Candidate<WatchCopy>.keyIn(room: Room?): String = "${room?.epoch}:${ref.serverId}:${ref.itemId}:${ref.versionId}"
 
-private const val DEFAULT_NAME = "Plezy"
+private const val DEFAULT_NAME = PlebzFork.CLIENT_NAME
 private const val MAX_NAME_CODE_POINTS = 32

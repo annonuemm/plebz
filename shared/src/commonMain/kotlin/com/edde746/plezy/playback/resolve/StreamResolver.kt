@@ -22,9 +22,9 @@ object StreamResolver {
 
     /**
      * Where a `Location` [location] in the answer from [from] leads, a relative one resolved against [from]; null, the
-     * hop refused, when it isn't an http(s) URL with a host or it goes from https to http.
+     * hop refused, when it isn't an http(s) URL with a host or it goes from https to http. Plebz: [allowDowngrade] lets that last one pass (an IPTV panel's guide).
      */
-    internal fun redirectTarget(from: Url, location: String): Url? {
+    internal fun redirectTarget(from: Url, location: String, allowDowngrade: Boolean = false): Url? {
         val target = runCatching {
             URLBuilder(from).apply {
                 parameters.clear()
@@ -32,7 +32,7 @@ object StreamResolver {
                 takeFrom(location)
             }.build()
         }.getOrNull() ?: return null
-        val downgrade = from.protocol.name == "https" && target.protocol.name == "http"
+        val downgrade = !allowDowngrade && from.protocol.name == "https" && target.protocol.name == "http"
         val http = target.protocol.name in setOf("http", "https") && target.host.isNotEmpty()
         return target.takeIf { http && !downgrade }
     }

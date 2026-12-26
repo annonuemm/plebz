@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -81,6 +82,14 @@ class TrackerServicesStore internal constructor(
 
     /** Signs Simkl in again while its connection is legacy ([TrackerSettingsUi.reconnect]), as [connect]. */
     fun reconnect(service: TrackerService, pointer: Boolean) = start(service, pointer, reconnect = true)
+
+    /** Plebz: [reconnect] once the connections are read, for a page opened just for that. */
+    fun plebzReconnectWhenRead(service: TrackerService, pointer: Boolean) {
+        scope.launch {
+            mutableState.first { service in data.legacy }
+            reconnect(service, pointer)
+        }
+    }
 
     /** Cancels the sign-in the dialog waits for: once, without a message. */
     fun cancelConnect() {
@@ -230,6 +239,8 @@ class TrackerServicesStore internal constructor(
                     title = name(service),
                     subtitle = when {
                         account == null -> T.services.notConnected
+                        // Plebz: paused until then, so the list says it.
+                        service in data.legacy -> T.services.simklReconnect.title
                         account.username != null -> T.services.connectedAs(account.username)
                         else -> T.trakt.connected
                     },
@@ -260,7 +271,7 @@ class TrackerServicesStore internal constructor(
                 else -> if (username != null) T.services.connectedAs(username) else name
             },
             accountSubtitle = if (trakt) T.trakt.connected else null,
-            reconnect = if (service in data.legacy) ReconnectRowUi(T.services.simklReconnect.title, T.services.simklReconnect.subtitle) else null,
+            reconnect = if (service in data.legacy) ReconnectRowUi(T.services.simklReconnect.title, T.plebzSimkl.reconnectDescription) else null, // Plebz: its own reason
             behaviorTitle = T.settings.behavior,
             toggles = if (trakt) {
                 listOf(

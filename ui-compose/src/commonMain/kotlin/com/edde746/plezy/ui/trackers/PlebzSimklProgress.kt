@@ -18,7 +18,7 @@ import dev.edde746.focus.rememberFocus
 
 /**
  * Plebz: Simkl's own-progress group (Plebz 2.x's tracker-led profiles): the switch, and while it is on, how the last
- * sync went and Sync now. The note under it says what the shared server account still does.
+ * sync went and Sync now; [paused] while Simkl has to be reconnected first. The note under it says what the shared server account still does.
  *
  * Harness names: `tracker.ownProgress`, `tracker.syncStatus`, `tracker.syncNow`.
  */
@@ -28,6 +28,7 @@ internal fun LazyListScope.plebzSimklProgressGroup(
     status: TrackerSyncStatus,
     use24HourClock: Boolean,
     memory: FocusMemory,
+    paused: Boolean = false,
     onSyncNow: () -> Unit,
 ) {
     settingsGroup(
@@ -48,11 +49,11 @@ internal fun LazyListScope.plebzSimklProgressGroup(
                     null,
                     Modifier.layoutProbe("tracker.syncStatus"),
                     shape,
-                    plebzSimklStatusText(status, use24HourClock),
+                    if (paused) T.plebzSimkl.syncStatusPaused else plebzSimklStatusText(status, use24HourClock),
                     icon = PlezyIcons.Sync,
                 )
             },
-            if (!on) null else SettingsItem("syncNow") { shape ->
+            if (!on || paused) null else SettingsItem("syncNow") { shape ->
                 GroupRow(
                     T.plebzSimkl.syncNow,
                     { if (!status.syncing) onSyncNow() },

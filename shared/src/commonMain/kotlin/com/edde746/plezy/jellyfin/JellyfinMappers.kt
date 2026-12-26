@@ -184,6 +184,11 @@ fun jellyfinIsDolbyVision(videoStream: JsonObject): Boolean {
     return "dovi" in text || "dolby vision" in text || "dolbyvision" in text
 }
 
+/** Plebz: the server names HDR10+ in a flag of its own or in the range's type, beside Dolby Vision too. */
+private fun jellyfinIsHdr10Plus(videoStream: JsonObject): Boolean =
+    (videoStream["Hdr10PlusPresentFlag"] as? JsonPrimitive)?.content == "true" ||
+        "hdr10plus" in (videoStream["VideoRangeType"] as? JsonPrimitive)?.content.orEmpty().lowercase()
+
 fun jellyfinIsHdr(source: JsonObject, videoStream: JsonObject): Boolean {
     if (jellyfinIsDolbyVision(videoStream)) return true
     if (jellyfinDisplayCriteria(source, videoStream)?.isHdr == true) return true
@@ -419,6 +424,7 @@ object JellyfinMappers {
                 channels = f.channels,
                 frameRate = f.frameRate,
                 hdr = isVideo && jellyfinIsHdr(source, s),
+                hdr10Plus = isVideo && jellyfinIsHdr10Plus(s),
                 dolbyVision = dv,
                 dolbyVisionProfile = if (dv) s["DvProfile"].flexibleLong()?.toInt() else null,
                 forced = f.isForced,

@@ -23,6 +23,7 @@ import com.edde746.plezy.settings.AppSettings
 import com.edde746.plezy.settings.ScopedPlayerPref
 import com.edde746.plezy.settings.ScopedPlayerPrefs
 import com.edde746.plezy.trackers.BuildTrackerConfig
+import dev.edde746.trackers.TrackerService
 import com.edde746.plezy.trackers.TrackerHub
 import com.edde746.plezy.trackers.TrackerTokenStore
 import com.edde746.plezy.trackers.devTrackerRedirect
@@ -159,6 +160,8 @@ class AppGraph internal constructor(
             clock = clock,
             timeSource = timeSource,
             scope = scope,
+            // Plebz: Simkl sessions signed in with Plezy's registration wait for a reconnect.
+            registrations = mapOf(TrackerService.SIMKL to config.simklClientId),
         ).also { trackerHub = it }
     }
 

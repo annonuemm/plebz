@@ -125,7 +125,9 @@ class LiveTvScreen(
     override fun tuneAt(channel: LiveTvChannel, startAtEpoch: Long) = tune(channel, play, startAtEpoch)
 
     private fun tune(channel: LiveTvChannel, open: (LiveTvLaunch) -> Unit, startAtEpoch: Long? = null) {
-        when (val launch = liveTvLaunch(servers.entries, servers::client, channel, screen.state.value.channels, startAtEpoch = startAtEpoch)) {
+        // Plebz: the player zaps through the group the guide shows.
+        val state = screen.state.value
+        when (val launch = liveTvLaunch(servers.entries, servers::client, channel, state.channels, startAtEpoch = startAtEpoch, group = state.selectedGroup)) {
             is LiveTvLaunchResult.Ready -> open(launch.launch)
             is LiveTvLaunchResult.Failed -> screen.showMessage(LiveTvMessage(launch.message, isError = true))
         }

@@ -647,7 +647,9 @@ class IptvPlaybackSession(
     private var playingArchive = false
     override val streamHeaders: Map<String, String> get() = if (playingArchive) variants[archiveIndex.coerceIn(variants.indices)].headers else current.headers
     override val program: LiveProgramInfo get() = LiveProgramInfo.NONE
-    override val backgroundPolicy: LiveTvBackgroundPolicy get() = LiveTvBackgroundPolicy.STOP_AND_EXIT
+
+    /** An address holds nothing at a server: a TV let go of it in the background and opens it again on return. */
+    override val backgroundPolicy: LiveTvBackgroundPolicy get() = LiveTvBackgroundPolicy.RETAIN_SESSION
 
     /**
      * Plebz: the archive as a seekable window, from the oldest day the provider keeps up to now: the shape a recording

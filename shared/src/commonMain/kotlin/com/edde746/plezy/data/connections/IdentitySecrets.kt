@@ -73,9 +73,27 @@ internal class IdentitySecrets(private val db: Db, private val secrets: SecretSt
         db.write { keys.forEach { q.identitySecretQueries.insertKey(it) } }
     }
 
-    /** Deletes unreferenced [keys] from the SecretStore, then from the list; one that fails stays listed for [sweep]. */
+    /**
+     * Deletes unreferenced [keys] from the SecretStore, then from the list; one that fails stays listed for [sweep].
+     *
+     * Plebz: only once the rows that stopped naming them are on the disk for good ([Db.settle]). The SecretStore deletes
+     * at once, the database may still lose its last commits to a power cut: the row would be back with the version whose
+     * tokens are gone, and the user signed out (found 2026-12-26).
+     */
     private suspend fun delete(keys: Collection<String>) {
         if (keys.isEmpty()) return
+        val settled = try {
+            db.settle()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, e) { "The database couldn't be put on the disk" }
+            false
+        }
+        if (!settled) {
+            Log.w(TAG) { "Keeping ${keys.size} unreferenced tokens until the next start: their rows may not be on the disk yet" }
+            return
+        }
         val deleted = keys.filter { key ->
             try {
                 secrets.delete(key)

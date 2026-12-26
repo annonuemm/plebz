@@ -63,7 +63,7 @@ object PlayMethod {
  *   [onPausedKeepalive] (one at a time). Nothing is reported while the duration is 0 (not ready) or, except stopped,
  *   while [canReportPlayback] says no; positions are clamped to the duration.
  * - Online reports go through one [PlaybackReportSession]. After a failed playing or paused report it skips
- *   `min(2^(n-1), 6)` ticks for n failures in a row; any success resets that. While [queueOnOnlineFailure] says so (a
+ *   `min(2^(n-1), 2)` ticks for n failures in a row; any success resets that. While [queueOnOnlineFailure] says so (a
  *   download played online; a stream whose server went offline) a failed report also queues the position offline.
  *   Offline ([isOffline]) every report is queued.
  * - The first report its server counts as watched ([MediaBackend.watchedRule], read once; offline 90 %) marks the item
@@ -74,7 +74,8 @@ object PlayMethod {
  * - [WatchStateNotifier.notifyProgress] fires as the position moves 30 s from the last one (or first becomes
  *   server-acknowledged), and once on stop; never after the watched mark, never at a zero position or duration.
  * - The server ending the session ([PlaybackSessionTerminatedException]) closes it with one stopped report; it stays
- *   closed (no keepalive) until the viewer pauses then plays again ([stoppedByServer]).
+ *   closed (no keepalive) until the viewer pauses then plays again ([stoppedByServer]). Plebz: [onServerTermination]
+ *   hears of it, so playback the server no longer sees stops too.
  *
  * Runs its reports in [scope]; call from its thread.
  */
@@ -116,6 +117,13 @@ class PlaybackProgressTracker(
     private val subtitleOffIsDeliberate: () -> Boolean = { true },
     /** The source subtitle stream the server burns into the picture, reported while the engine's subtitle is off. */
     private val burnedSubtitleStreamIndex: () -> Int? = { null },
+    /**
+     * Plebz: the server ended the session; runs once the closing report has read the playhead. True when the player stops
+     * for it: whatever plays after that is the viewer's doing, a new session.
+     */
+    private val onServerTermination: ((PlaybackSessionTerminatedException) -> Boolean)? = null,
+    /** Plebz: the item's server as the app reaches it now: a reconnect replaces the client [backend] was. */
+    private val currentBackend: () -> MediaBackend? = { backend },
     private val updateInterval: Duration = 10.seconds,
 ) {
     init {
@@ -128,7 +136,7 @@ class PlaybackProgressTracker(
             null
         } else {
             PlaybackReportSession(
-                backend = backend,
+                backend = { currentBackend() ?: backend },
                 itemId = item.id,
                 scope = scope,
                 playSessionId = playSessionId,
@@ -408,6 +416,7 @@ class PlaybackProgressTracker(
         val deferred = CompletableDeferred<Unit>()
         serverTerminationStop = deferred
         scope.complete(deferred) { sendProgress(PlaybackReportState.STOPPED) }
+        if (onServerTermination?.invoke(e) == true) pausedSinceServerTermination = true
     }
 
     /**
@@ -667,7 +676,9 @@ class PlaybackProgressTracker(
         const val STOP_REPORT_MAX_RETRIES: Int = 5
 
         private val PROGRESS_NOTIFY_DELTA = 30.seconds
-        private const val MAX_TICKS_TO_SKIP = 6
+        // Plebz: 30 s between tries (Plezy: 70), so an outage costs the server's session as little as it can: Plex drops
+        // one it hasn't heard of for about three minutes, and its viewer vanishes from the admin's dashboard.
+        private const val MAX_TICKS_TO_SKIP = 2
         /** Offline there is no server to read: Plex's default, as before any server answered. */
         private val OFFLINE_RULE = WatchedRule.Plex()
         private const val TAG = "PlaybackProgressTracker"

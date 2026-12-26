@@ -1,6 +1,5 @@
 package com.edde746.plezy.presentation.settings
 
-import com.edde746.plezy.app.PlebzFork
 import com.edde746.plezy.data.settings.DeviceSettingsRepository
 import com.edde746.plezy.settings.AppSettings
 import com.edde746.plezy.strings.T
@@ -35,8 +34,6 @@ internal class AboutPage(
 
     override fun header(): String = listOfNotNull(
         T.about.versionLabel(version),
-        // Plebz: which Plezy it stands on, as Plebz 2.x's About says.
-        T.about.basedOnUpstream(version = PlebzFork.UPSTREAM_VERSION),
         T.about.appDescription,
         unprotectedSecrets?.let { T.about.secretsInFile(it) },
         // Plebz: TMDB's terms ask every app that shows its data for this sentence (Plebz 2.x's About shows it too).

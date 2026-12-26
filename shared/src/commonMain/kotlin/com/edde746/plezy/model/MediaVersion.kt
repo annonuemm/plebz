@@ -139,10 +139,18 @@ data class MediaStream(
     val dolbyVision: Boolean = false,
     val dolbyVisionProfile: Int? = null,
     val forced: Boolean = false,
+    /** Plebz: the picture carries HDR10+; Plex names it only in a title or the file's name. */
+    val hdr10Plus: Boolean = false,
     /** A subtitle file beside the video. */
     val sidecarPath: String? = null,
 ) {
     val isExternal: Boolean get() = !sidecarPath.isNullOrEmpty()
+
+    /**
+     * Plebz: the picture plays in Dolby Vision, with the "Disable Dolby Vision" switch as [disabled] says: a file then
+     * plays its HDR base layer, which profile 5 hasn't got.
+     */
+    fun playsDolbyVision(disabled: Boolean): Boolean = dolbyVision && !(disabled && dolbyVisionProfile != 5)
 }
 
 /**

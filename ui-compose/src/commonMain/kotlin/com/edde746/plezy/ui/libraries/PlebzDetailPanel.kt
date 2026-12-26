@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.libraries
 
+import com.edde746.plezy.ui.components.plebzSeriesFilledSettled
 import com.edde746.plezy.ui.theme.LocalPlebzSignalAccent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -90,7 +91,8 @@ internal fun PlebzDetailPanel(
                 if (shown == null) {
                     Box(Modifier.fillMaxSize())
                 } else {
-                    DetailPanelBody(shown)
+                    // Plebz: the series' description where the episode has none.
+                    DetailPanelBody(shown.plebzSeriesFilledSettled().first)
                 }
             }
         }

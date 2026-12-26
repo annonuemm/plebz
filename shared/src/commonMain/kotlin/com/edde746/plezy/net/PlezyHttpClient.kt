@@ -1,5 +1,6 @@
 package com.edde746.plezy.net
 
+import com.edde746.plezy.app.PlebzFork
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineConfig
@@ -16,7 +17,7 @@ import io.ktor.util.AttributeKey
  * The app's one [HttpClient]: OkHttp on Android/JVM, Darwin on Apple. Shared code never builds its own;
  * it takes this client injected.
  *
- * - `User-Agent: Plezy/<version>`.
+ * - `User-Agent: Plebz/<version>`.
  * - Connect and socket (idle read) timeouts; no overall request timeout, so callers set their own per call, the body
  *   read included, and cap what they read (`MediaServerHttpClient`, `TrackerHttp`, downloads streamed to disk). A
  *   body read inside `HttpStatement.execute` goes through [readBody].
@@ -29,7 +30,7 @@ object PlezyHttpClient {
     const val CONNECT_TIMEOUT_MILLIS: Long = 15_000
     const val SOCKET_TIMEOUT_MILLIS: Long = 30_000
 
-    fun userAgent(appVersion: String): String = "Plezy/$appVersion"
+    fun userAgent(appVersion: String): String = "${PlebzFork.CLIENT_NAME}/$appVersion"
 
     fun create(appVersion: String, configure: HttpClientConfig<*>.() -> Unit = {}): HttpClient =
         create(appVersion, platformHttpEngine, configure)

@@ -231,6 +231,21 @@ class LiveTvStore(
         publish()
     }
 
+    /**
+     * Plebz: a live player opened over the guide was left on [channel], zapping through [group] (null: every channel):
+     * the guide shows that group with the cursor on that channel (Plebz 1.x's `LiveTvLastSelection`). The favourites
+     * filter stays; a channel it hides leaves the cursor where it is. Another tab keeps the guide as it was.
+     */
+    fun followPlayer(channel: LiveTvChannel, group: String?) {
+        if (selectedTab != LiveTvTab.GUIDE) return
+        val known = group?.takeIf { name -> channels.any { liveTvNonEmpty(it.lineup) == name } }
+        if (selectedGroup != known) {
+            selectedGroup = known
+            publish()
+        }
+        guide.followPlayer(channel)
+    }
+
     // Plebz: Channel & group management (rename, hide/show, reorder, reset).
 
     fun openChannelManagement() {

@@ -6,6 +6,7 @@ import com.edde746.plezy.backend.MediaBackend
 import com.edde746.plezy.backend.PlaybackException
 import com.edde746.plezy.backend.PlaybackFailureReason
 import com.edde746.plezy.backend.PlaybackInitializationOptions
+import com.edde746.plezy.backend.PlaybackSessionTerminatedException
 import com.edde746.plezy.backend.PlaybackInitializationResult
 import com.edde746.plezy.backend.ScrubPreviewSource
 import com.edde746.plezy.backend.SubtitlePreference
@@ -216,7 +217,10 @@ class PlaybackSession(
     private val firstFrame = FirstFrameGate()
     private val latch = CompletionLatch()
     private val eofRecovery = SpuriousEofRecovery(scope, { at -> recover(at) }) {
-        fail(PlaybackFailure.Engine(EngineError("the stream was interrupted", kind = EngineErrorKind.CUT_SHORT)))
+        // Plebz: a stream that dies after the server ended it is that end, already shown.
+        if (mutableInfo.value.failure !is PlaybackFailure.StoppedByServer) {
+            fail(PlaybackFailure.Engine(EngineError("the stream was interrupted", kind = EngineErrorKind.CUT_SHORT)))
+        }
     }
     private val watchdog = Http503Watchdog(scope) { onOpenFailure(FailureCause.SERVER_HTTP_503, EngineError("HTTP 503 for the whole open", 503, EngineErrorKind.OPEN)) }
     private val trackPlayer = EngineTrackPlayer()
@@ -551,6 +555,7 @@ class PlaybackSession(
     private fun progressTracker(playing: Playing, file: EngineFile): PlaybackProgressTracker {
         val context = playing.context
         val backend = playing.backend.takeUnless { context.reportingMode == PlaybackReportingMode.OFFLINE_QUEUE }
+        val transcode = ids.transcode
         return PlaybackProgressTracker(
             backend = backend,
             item = context.item,
@@ -572,12 +577,28 @@ class PlaybackSession(
                 val marks = env.trackerMarks ?: return@let null
                 suspend { markSameFileSiblingsWatched(env.playbackState.sameFileSiblings(context.item, context.result.mediaInfo?.partId?.toString()), b, env.notifier, marks) }
             },
-            onPausedKeepalive = (backend as? PlexClient)?.takeIf { context.result.isTranscoding }?.let { plex -> suspend { plex.pingTranscodeSession(ids.transcode) } },
+            onPausedKeepalive = (backend as? PlexClient)?.takeIf { context.result.isTranscoding }?.let { plex -> suspend { plex.pingTranscodeSession(transcode) } },
             canReportPlayback = { this.file === file && firstFrame.rendered && !fatal },
             hasRenderedPlayback = { file.rendered },
             subtitleOffIsDeliberate = { playing.subtitleOffIsDeliberate },
             burnedSubtitleStreamIndex = { playing.subtitleSourceId.takeIf { context.result.isTranscoding } },
+            onServerTermination = { ended -> onServerTermination(file, ended) },
+            // Only a client of the same profile: another's would report under its account.
+            currentBackend = { backend?.let { b -> env.servers.client(b.serverId)?.takeIf { it.cacheServerId == b.cacheServerId } ?: b } },
         )
+    }
+
+    /**
+     * Plebz: the server ended the session [file] streams under (an admin's stop, paused too long): the video stops with
+     * the server's reason, where Plezy plays its buffer on unseen. Playing again ([retry]) opens a session of its own. A
+     * download plays on: nothing of it comes from the server.
+     */
+    private fun onServerTermination(file: EngineFile, ended: PlaybackSessionTerminatedException): Boolean {
+        if (closed || fatal || this.file !== file || transition != null || suspended != null || latch.triggered) return false
+        if (file.playing.context.usesLocalMedia) return false
+        followServerStop()
+        fail(PlaybackFailure.StoppedByServer(ended.reason))
+        return true
     }
 
     // The engine's reports
@@ -1207,7 +1228,7 @@ class PlaybackSession(
         val restore = when (failure) {
             is PlaybackFailure.Engine -> failure.copy(transcodeOffered = false)
             is PlaybackFailure.ServerLimit -> failure.copy(transcodeOffered = false)
-            is PlaybackFailure.Server -> failure
+            is PlaybackFailure.Server, is PlaybackFailure.StoppedByServer -> failure
         }
         reload(playing.target.copy(forceTranscode = true, autoStart = true), "transcode fallback", restoreFailure = restore)
     }
@@ -1566,7 +1587,7 @@ class PlaybackSession(
             val back = reload.carried?.copy(showError = showError, restoreFailure = restoreFailure) ?: Rollback(
                 playing = previous, file = fileBefore, info = mutableInfo.value, key = mutablePlayingKey.value, gate = firstFrame.snapshot(),
                 request = request, quality = quality, opened = mutableOpened.value, adjacency = adjacency, tracker = tracker,
-                trackManager = trackManager, fatal = fatal, wasPlaying = isPlaying(), showError = showError, restoreFailure = restoreFailure,
+                trackManager = trackManager, ids = ids, fatal = fatal, wasPlaying = isPlaying(), showError = showError, restoreFailure = restoreFailure,
             )
             reload.back = back
             if (picked != null) quality = picked
@@ -1586,6 +1607,9 @@ class PlaybackSession(
             fileBefore?.let { trackStop(trackedNow(it)) }
             tracker?.sendStoppedProgressOnce(stoppedAt.seconds)
             trackManager?.invalidatePendingSelection()?.await()
+            // Plebz: another item is another playback to the server, and a session it ended is never opened again: under
+            // the ended one's ids the next file would stay out of the admin's sight.
+            if (target.itemChanged || tracker?.stoppedByServer == true) ids = SessionIds()
             val context = try {
                 resolve(target, request?.offline == true, quality?.downloadOutranksQuality ?: false)
             } catch (e: CancellationException) {
@@ -1637,6 +1661,7 @@ class PlaybackSession(
         quality = back.quality
         tracker = back.tracker
         trackManager = back.trackManager
+        ids = back.ids
         adjacency = back.adjacency
         fatal = back.fatal
         firstFrame.restore(back.gate)
@@ -2150,6 +2175,7 @@ class PlaybackSession(
         val adjacency: AdjacentEpisodes,
         val tracker: PlaybackProgressTracker?,
         val trackManager: TrackManager?,
+        val ids: SessionIds,
         val fatal: Boolean,
         val wasPlaying: Boolean,
         val showError: Boolean,
@@ -2190,7 +2216,10 @@ class PlaybackSession(
                 quality == other.quality && audioStreamId == other.audioStreamId && forceTranscode == other.forceTranscode
     }
 
-    /** The ids a playback's server sessions go by, kept across its reloads (Plex ends a transcode by them). */
+    /**
+     * The ids a playback's server sessions go by, kept across its reloads (Plex ends a transcode by them). Plebz: another
+     * item, or a session the server ended, gets new ones ([reload]).
+     */
     internal class SessionIds(val playback: String = randomId(), val transcode: String = randomId())
 
     /** A play's start as resolved before it opens: its server's item, quality and source, or why it can't play. */

@@ -86,6 +86,8 @@ data class MediaCardUi(
     val seriesKey: String? = null,
     /** Plebz: what TMDB is asked about for a missing logo or summary ([com.edde746.plezy.tmdb.TmdbFillInService]). */
     val plebzTmdb: TmdbSubject? = null,
+    /** Plebz: an episode without a [summary] of its own: the series whose description stands in ([PlebzSeriesSummaries]). */
+    val plebzSeries: PlebzSeriesRef? = null,
 ) {
     /** [unwatchedCount] as the badge shows it: at most "999+". */
     val unwatchedLabel: String? get() = unwatchedLabel(unwatchedCount)

@@ -40,6 +40,8 @@ data class CardOptions(
     val showTitleImplied: Boolean = false,
     /** Plebz: Continue Watching's own episode picture, null for [episodePosterMode] ([forContinueWatching]). */
     val continueWatchingPosterMode: EpisodePosterMode? = null,
+    /** Plebz: Dolby Vision is switched off, so the quality badges name the HDR layer that plays. */
+    val dolbyVisionDisabled: Boolean = false,
 ) {
     /** Plebz: the options Continue Watching's cards draw with (its row, its View all). */
     fun forContinueWatching(): CardOptions =
@@ -74,7 +76,7 @@ fun MediaItem.toCardUi(client: MediaBackend?, options: CardOptions = CardOptions
         metadata = heroMetadata(),
         // Plebz: the TV spotlight's facts and the right-hand detail panel's structured metadata.
         facts = plebzSpotlightFacts(),
-        plebzPanel = plebzPanelDetails(),
+        plebzPanel = plebzPanelDetails(options.dolbyVisionDisabled),
         // Music shows no watched marks: a played track or album is no video seen.
         watched = options.showWatchedIndicators && !kind.isMusic && isWatched && !hasActiveProgress,
         progress = if (hasActiveProgress && offset != null && duration != null && duration > 0) offset.toDouble() / duration else null,
@@ -88,6 +90,8 @@ fun MediaItem.toCardUi(client: MediaBackend?, options: CardOptions = CardOptions
         seriesKey = seriesGlobalKey,
         // Plebz: TMDB fills in a missing logo or summary; no plot while spoilers are hidden.
         plebzTmdb = TmdbSubject.forItem(this)?.let { if (spoiler) it.copy(fillsSummary = false) else it },
+        // Plebz: the series' description gives nothing of a hidden episode away.
+        plebzSeries = if (spoiler || summary.isNullOrBlank()) PlebzSeriesRef.forEpisode(this) else null,
     )
 }
 

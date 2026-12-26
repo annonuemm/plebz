@@ -304,6 +304,7 @@ object PlexMappers {
      */
     private fun mediaStreams(part: JsonObject, media: JsonObject): List<MediaStream> {
         val result = ArrayList<MediaStream>()
+        val hdr10Plus = "hdr10plus" in displayHints(part, media)
         for (stream in part["Stream"].objectList()) {
             val kind = when (stream["streamType"].flexInt()) {
                 PLEX_STREAM_VIDEO -> MediaStreamKind.VIDEO
@@ -328,6 +329,7 @@ object PlexMappers {
                 channels = stream["channels"].flexInt(),
                 frameRate = stream["frameRate"].flexDouble(),
                 hdr = isHdr,
+                hdr10Plus = isVideo && (hdr10Plus || stream["displayTitle"].scalarString().namesHdr10Plus() || stream["extendedDisplayTitle"].scalarString().namesHdr10Plus()),
                 dolbyVision = isDolbyVision,
                 dolbyVisionProfile = if (isDolbyVision) stream["DOVIProfile"].flexInt() else null,
                 forced = stream["forced"].flexBool(),
@@ -340,13 +342,18 @@ object PlexMappers {
         return result
     }
 
+    /** The words the media's titles and the file's name say of the picture. Plebz: "HDR10+" reads as "hdr10plus". */
+    private fun displayHints(part: JsonObject, media: JsonObject): Set<String> = listOfNotNull(
+        media["videoProfile"].scalarString(),
+        media["displayTitle"].scalarString(),
+        media["extendedDisplayTitle"].scalarString(),
+        part["file"].scalarString(),
+    ).joinToString(" ").lowercase().replace("hdr10+", "hdr10plus ").let { text -> HINT_TOKEN.findAll(text).map { it.value }.toSet() }
+
+    private fun String?.namesHdr10Plus(): Boolean = this != null && (contains("hdr10+", ignoreCase = true) || contains("hdr10plus", ignoreCase = true))
+
     private fun fallbackStreams(media: JsonObject, part: JsonObject): List<MediaStream> {
-        val hints = listOfNotNull(
-            media["videoProfile"].scalarString(),
-            media["displayTitle"].scalarString(),
-            media["extendedDisplayTitle"].scalarString(),
-            part["file"].scalarString(),
-        ).joinToString(" ").lowercase().let { text -> HINT_TOKEN.findAll(text).map { it.value }.toSet() }
+        val hints = displayHints(part, media)
         val hasDolbyVision = "dv" in hints || "dovi" in hints || "dolbyvision" in hints
         val hasHdr = hasDolbyVision || "hdr" in hints || "hdr10" in hints || "hdr10plus" in hints || "hlg" in hints
         val mediaId = media["id"].scalarString()
@@ -358,6 +365,7 @@ object PlexMappers {
                         kind = MediaStreamKind.VIDEO,
                         codec = media["videoCodec"].scalarString(),
                         hdr = true,
+                        hdr10Plus = "hdr10plus" in hints,
                         dolbyVision = hasDolbyVision,
                     ),
                 )

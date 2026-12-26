@@ -74,7 +74,7 @@ class LocalData internal constructor(
     /** The recovery image of a database the system may delete; null elsewhere. */
     internal val recoveryImage: RecoveryImage? = purgeable?.let { RecoveryImage(it, openedDriver, wallClock) }
     internal val driver: SqlDriver = recoveryImage?.let { RecoveryDriver(openedDriver, it) } ?: openedDriver
-    internal val db = Db(PlezyDatabase(driver), io, wallClock, recoveryImage)
+    internal val db = Db(PlezyDatabase(driver), io, wallClock, recoveryImage, driver)
 
     // Whether the opened database's schema was compared with [referenceSchema] and found the same.
     @Volatile private var schemaChecked = false

@@ -1,5 +1,6 @@
 package com.edde746.plezy.jellyfin
 
+import com.edde746.plezy.app.PlebzFork
 import com.edde746.plezy.model.MediaBrowserDialect
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -31,7 +32,7 @@ object JellyfinDeviceProfile {
         isLiveTv: Boolean,
         audioProfile: Boolean,
     ): JsonObject = buildJsonObject {
-        put("Name", "Plezy")
+        put("Name", PlebzFork.CLIENT_NAME)
         put("MaxStreamingBitrate", maxStreamingBitrate)
         val size = maxResolution?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }
         put("CodecProfiles", JsonArray(listOfNotNull(size?.let { (width, height) -> videoSizeProfile(width, height) })))
@@ -73,7 +74,7 @@ object JellyfinDeviceProfile {
      * subtitles are delivered as files; image ones have no profile.
      */
     fun download(maxStreamingBitrate: Long, maxWidth: Int, maxHeight: Int): JsonObject = buildJsonObject {
-        put("Name", "Plezy download")
+        put("Name", "${PlebzFork.CLIENT_NAME} download")
         put("MaxStreamingBitrate", maxStreamingBitrate)
         put("DirectPlayProfiles", JsonArray(emptyList()))
         put("TranscodingProfiles", buildJsonArray {

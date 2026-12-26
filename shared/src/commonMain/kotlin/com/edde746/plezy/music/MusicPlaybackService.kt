@@ -822,6 +822,11 @@ class MusicPlaybackService(
                 playMethod = source.playMethod,
                 playSessionId = source.playSessionId,
                 mediaInfo = source.mediaInfo,
+                // Plebz: what the server ended stops here too; playing again opens a new session.
+                onServerTermination = {
+                    if (player.state.playing) spawn { pause() }
+                    true
+                },
             ).also { it.startTracking(initialPosition = Duration.ZERO, initialDuration = track.durationMs?.milliseconds) }
         }
         publish()

@@ -3,8 +3,10 @@ package com.edde746.plezy.playback.session
 import com.edde746.plezy.backend.MediaBackend
 import com.edde746.plezy.data.settings.DeviceSettingsRepository
 import com.edde746.plezy.model.MediaItem
+import com.edde746.plezy.model.MediaMarker
 import com.edde746.plezy.model.MediaServerUserProfile
 import com.edde746.plezy.model.ServerId
+import com.edde746.plezy.playback.markers.PlebzWebMarkers
 import com.edde746.plezy.playback.queue.EpisodeQueue
 import com.edde746.plezy.playback.queue.SleepTimer
 import com.edde746.plezy.playback.report.OfflineProgressQueue
@@ -45,6 +47,8 @@ import kotlin.time.Clock
  * @param requests where a play's start reads the database and asks the server for its item and source
  *   ([PlaybackSession.prepare]): the app's is off the main thread, so the start never waits behind the frames that
  *   present the player. In place by default.
+ * @param webMarkers Plebz: an item's intro and credits times from public databases ([PlebzWebMarkers]), asked only when
+ *   its server has none and the viewer allowed it.
  */
 class PlaybackEnvironment(
     val servers: PlaybackServers,
@@ -70,4 +74,5 @@ class PlaybackEnvironment(
     val playbackAllowed: () -> Boolean = { true },
     val downloadedEpisodes: suspend (showGlobalKey: String) -> List<MediaItem> = { emptyList() },
     val requests: CoroutineContext = EmptyCoroutineContext,
+    val webMarkers: (suspend (MediaBackend, MediaItem) -> List<MediaMarker>)? = null,
 )

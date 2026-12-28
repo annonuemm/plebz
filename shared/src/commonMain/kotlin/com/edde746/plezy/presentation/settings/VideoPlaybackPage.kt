@@ -328,6 +328,12 @@ internal class VideoPlaybackPage(
             SKIP_CREDITS, AppSettings.skipCreditsMode, T.settings.skipCreditsMode, choices(SkipMode.entries, ::skipLabel), SettingIcon.SKIP_NEXT,
             caption = creditsDescription(value(AppSettings.skipCreditsMode)),
         ),
+        // Plebz: times from the web where the server has none; nothing to look up with both kinds off.
+        if (value(AppSettings.skipIntroMode) == SkipMode.OFF && value(AppSettings.skipCreditsMode) == SkipMode.OFF) {
+            null
+        } else {
+            rows.toggle(WEB_SKIP_MARKERS, AppSettings.webSkipMarkers, T.plebzSettings.webSkipMarkers, T.plebzSettings.webSkipMarkersDescription, SettingIcon.LANGUAGE)
+        },
         rows.toggle(FORCE_MARKER_FALLBACK, AppSettings.forceSkipMarkerFallback, T.settings.forceSkipMarkerFallback, T.settings.forceSkipMarkerFallbackDescription, SettingIcon.BOOKMARK),
         rows.number(AUTO_SKIP_DELAY, AppSettings.autoSkipDelay, T.settings.autoSkipDelay, ::seconds, T.settings.secondsShort, SettingIcon.HOURGLASS),
         rows.regex(INTRO_PATTERN, AppSettings.introPattern, T.settings.introPattern, T.settings.introPatternDescription, SettingIcon.TEXT_SELECT_START),
@@ -444,6 +450,7 @@ internal class VideoPlaybackPage(
         const val END_CARD_BACK_FROM = "end_card_back_from"
         const val REPLAY_CAPTIONS = "replay_captions"
         const val FORCE_MARKER_FALLBACK = "force_skip_marker_fallback"
+        const val WEB_SKIP_MARKERS = "plebz_web_skip_markers"
         const val AUTO_SKIP_DELAY = "auto_skip_delay"
         const val INTRO_PATTERN = "intro_pattern"
         const val CREDITS_PATTERN = "credits_pattern"
@@ -518,7 +525,7 @@ internal class VideoPlaybackPage(
             AppSettings.maxVolume, AppSettings.defaultQualityPreset, AppSettings.cellularQualityPreset, AppSettings.directPlayCoveredQuality,
             AppSettings.refusedVideoCodecs, AppSettings.musicQualityPreset, AppSettings.seekTimeSmall, AppSettings.seekTimeLarge,
             AppSettings.rewindOnResume, AppSettings.sleepTimerDuration, AppSettings.autoPlayNextEpisode, AppSettings.shuffleStartsFromBeginning,
-            AppSettings.playNextCountdown, AppSettings.skipIntroMode, AppSettings.skipCreditsMode, AppSettings.forceSkipMarkerFallback,
+            AppSettings.playNextCountdown, AppSettings.skipIntroMode, AppSettings.skipCreditsMode, AppSettings.forceSkipMarkerFallback, AppSettings.webSkipMarkers,
             // Plebz: the end of an episode and captions after a skip back (Plebz 2.x).
             AppSettings.endOfEpisodeStyle, AppSettings.endCardBackFrom, AppSettings.replayCaptions,
             AppSettings.autoSkipDelay, AppSettings.introPattern, AppSettings.creditsPattern, AppSettings.rememberTrackSelections,

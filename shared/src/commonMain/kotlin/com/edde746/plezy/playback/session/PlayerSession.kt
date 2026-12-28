@@ -325,6 +325,8 @@ data class SessionInfo(
     val chapters: List<SessionChapter>? = null,
     val chapterMarks: Boolean = true,
     val segments: List<SkipSegment>? = null,
+    /** Plebz: [segments] are from the web ([com.edde746.plezy.playback.markers.PlebzWebMarkers]), so credits only offer the button. */
+    val segmentsFromWeb: Boolean = false,
     val queue: List<QueueEntry> = emptyList(),
     val shuffled: Boolean = false,
     val scrubPreview: ScrubPreviewSource? = null,

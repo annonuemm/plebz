@@ -74,6 +74,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -159,6 +160,11 @@ class LivePlayerSession(
     private val stallGuard = LiveStallGuard(scope)
     private val stallBudget = LiveStallReopenBudget(timeSource = timeSource)
     private val variantFallback = LiveVariantFallbackGuard(scope, clock)
+    private val copyRounds = LiveCopyRounds(timeSource)
+
+    /** The move to the next copy on its way ([moveToNextCopy]), and the load that failed for it. */
+    private var copyMove: Job? = null
+    private var copyMoveFrom = 0L
     private val liveSeek = LiveSeekAccumulator(
         scope = scope,
         seek = ::runLiveSeek,
@@ -453,6 +459,9 @@ class LivePlayerSession(
     private fun load(request: LoadRequest): Long {
         val id = engine.load(request)
         loadId = id
+        // Plebz: a stream refused before its first state must not count as the last one's picture breaking off.
+        playbackRestarts = 0
+        copyRounds.opened()
         // Nothing plays while the device forbids video (a car's driving restrictions): the stream opens paused.
         if (!reopening) engine.setPaused(!playbackAllowed())
         reopening = false
@@ -662,6 +671,8 @@ class LivePlayerSession(
         stallGuard.disarm()
         variantFallback.disarm()
         variantFallback.resetRepeatMemory()
+        copyMove?.cancel()
+        copyRounds.reset()
         stallBudget.reset()
         // The controls name the channel tuned to from the press on, not the one going away while it opens.
         // Plebz: and the picture holds the channel going away until the new one shows (liveSwitching).
@@ -901,11 +912,16 @@ class LivePlayerSession(
 
     private fun onStreamError(error: EngineError) {
         if (leaving || mutableInfo.value.failure != null) return
+        // Plebz: this stream is given up already, its channel's next copy opens in a moment.
+        if (movingOn) return
         val shown = error.withoutSecrets()
         Log.w(TAG) { "live stream error (${shown.kind}, HTTP ${shown.httpStatus}): ${shown.message}" }
         when {
+            // Plebz: a merged channel goes on to its next copy, whatever the provider answered; a picture seen first
+            // reopens (below).
+            transition == null && hasCopies && playbackRestarts == 0 -> moveToNextCopy()
             // A server limit refusal isn't something a retry clears.
-            shown.httpStatus == 500 -> mutableInfo.update { it.copy(failure = PlaybackFailure.ServerLimit(transcodeOffered = false)) }
+            shown.httpStatus == 500 && !hasCopies -> mutableInfo.update { it.copy(failure = PlaybackFailure.ServerLimit(transcodeOffered = false)) }
             live.retrying -> Unit
             // Plebz: a playlist copy that broke off after showing a picture reopens itself first (Plebz 2.x, 972).
             live.session is com.edde746.plezy.iptv.IptvPlaybackSession && playbackRestarts > 0 && transition == null ->
@@ -925,6 +941,8 @@ class LivePlayerSession(
             Log.d(TAG) { "live stream failure deferred until the ${transition?.name} commits" }
             return
         }
+        // Plebz: the ladder's rungs are a server's; a merged channel has its copies.
+        if (hasCopies) return moveToNextCopy()
         live.fallbackLevel++
         live.retrying = true
         scope.launch { retryStream() }
@@ -1022,6 +1040,12 @@ class LivePlayerSession(
         mutableInfo.update { it.copy(failure = null) }
         stallBudget.reset()
         variantFallback.resetRepeatMemory()
+        copyRounds.reset()
+        if (hasCopies) {
+            // Plebz: the next copy, a fresh set of rounds ahead of it.
+            val next = live.session?.let(::nextLiveVariant) ?: return
+            return whenIdle(loadId) { moveToVariant(next) }
+        }
         if (!live.retrying) {
             live.retrying = true
             scope.launch { retryStream() }
@@ -1036,14 +1060,79 @@ class LivePlayerSession(
             variantFallback.arm(
                 session = session,
                 loadId = id,
-                lead = lead,
-                onMoveToVariant = { nextIndex -> moveToVariant(nextIndex) },
-                onEndedOnce = { reopenCurrentCopy("ended shortly after open") },
+                lead = lead + copyRounds.patience(session.variantCount),
+                onFailed = ::moveToNextCopy,
+                // A zap or start still settling holds the transition: the reopen waits for it, or it would be lost.
+                onEndedOnce = { whenIdle(id) { reopenCurrentCopy("ended shortly after open") } },
+                onSettled = copyRounds::reset,
             )
         } else {
             variantFallback.disarm()
         }
     }
+
+    /** Whether what plays is a playlist channel with more than one copy. */
+    private val hasCopies: Boolean get() = (live.session?.variantCount ?: 1) > 1
+
+    /** The stream playing failed and the next copy is on its way. */
+    private val movingOn: Boolean get() = copyMove?.isActive == true && copyMoveFrom == loadId
+
+    /** Runs [then] once no start, zap or recovery is under way; never when another stream than [load] was opened by then. */
+    private fun whenIdle(load: Long, then: () -> Unit) {
+        if (transition == null) return then()
+        scope.launch { if (awaitIdle(load)) then() }
+    }
+
+    /** Waits out a start, zap or recovery under way; false when [load] is no longer the stream then. */
+    private suspend fun awaitIdle(load: Long): Boolean {
+        while (transition != null && loadId == load) delay(IDLE_RECHECK)
+        return !closed && !leaving && !letGo && loadId == load
+    }
+
+    /**
+     * The copy playing isn't the channel (dead, refused, an off-air clip): the next one plays, after the last the first
+     * again, as [copyRounds] paces it. The zap or start that opened it settles first; a stream opened meanwhile, by the
+     * viewer above all, ends this, and so does this copy's picture when it was only late. After the last round the player says so and its retry starts anew.
+     */
+    private fun moveToNextCopy() {
+        if (closed || leaving || movingOn || mutableInfo.value.failure != null) return
+        val failed = loadId
+        val hadPicture = playbackRestarts > 0
+        stallGuard.disarm()
+        variantFallback.disarm()
+        copyMove?.cancel()
+        copyMoveFrom = failed
+        copyMove = scope.launch {
+            if (!awaitIdle(failed)) return@launch
+            val session = live.session ?: return@launch
+            val next = nextLiveVariant(session) ?: return@launch
+            val step = copyRounds.onFailed(session.variantCount)
+            if (step == null || step.roundOver) session.copyMemoryKey?.let(LiveCopyMemory::forget)
+            if (step == null) {
+                Log.w(TAG) { "none of the channel's ${session.variantCount} copies plays" }
+                mutableInfo.update { it.copy(failure = PlaybackFailure.Server(PlaybackFailureReason.UNKNOWN, T.iptv.liveChannelUnavailable)) }
+                return@launch
+            }
+            Log.i(TAG) { "copy ${session.variantIndex + 1} of ${session.variantCount} failed: copy ${next + 1} in ${step.wait}" }
+            if (step.roundOver) notice(T.iptv.liveChannelTryingAgain)
+            delay(step.wait)
+            if (!awaitIdle(failed)) return@launch
+            if (!hadPicture && engineState.value.isLivePicture(failed)) {
+                Log.i(TAG) { "copy ${session.variantIndex + 1} of ${session.variantCount} plays after all" }
+                armPlaybackGuards(session, failed, Duration.ZERO)
+                variantFallback.onState(engineState.value)
+                stallGuard.onState(engineState.value)
+                return@launch
+            }
+            if (!step.roundOver) session.copyMemoryKey?.let { LiveCopyMemory.remember(it, next, clock.now()) }
+            stallBudget.reset()
+            moveToVariant(next)
+        }
+    }
+
+    /** [load] shows a picture that is no off-air clip. */
+    private fun EngineState.isLivePicture(load: Long): Boolean =
+        loadId == load && loaded && playbackRestarts > 0 && error == null && !eof && !isOffAirClip(durationSeconds, fileFormat)
 
     /** Plebz: Manually switch a merged IPTV channel to stream copy [index] and remember it for this channel. */
     override fun selectLiveVariant(index: Int) {
@@ -1052,6 +1141,8 @@ class LivePlayerSession(
         if (session.variantCount <= 1 || index !in 0 until session.variantCount || index == session.variantIndex) return
         session.copyMemoryKey?.let { LiveCopyMemory.remember(it, index, clock.now()) }
         if (transition == Transition.RECOVERING) forceIdle()
+        copyMove?.cancel()
+        copyRounds.reset()
         moveToVariant(index, manual = true)
     }
 
@@ -1094,9 +1185,10 @@ class LivePlayerSession(
     }
 
     private fun reopenCurrentCopy(reason: String, budgetTaken: Boolean = false) {
-        if (closed || leaving || mutableInfo.value.failure != null || live.retrying) return
+        if (closed || leaving || mutableInfo.value.failure != null || live.retrying || movingOn) return
         val session = live.session ?: return
         if (!budgetTaken && !stallBudget.tryTake()) {
+            if (hasCopies) return moveToNextCopy()
             Log.w(TAG) { "live stream $reason — reopen budget exhausted" }
             interrupted()
             return
@@ -1131,12 +1223,9 @@ class LivePlayerSession(
         if (!stallBudget.tryTake()) {
             // Plebz: as Plebz 2.x, a playlist channel that keeps stalling on one copy moves on to its next copy (with a
             // fresh budget) before giving up.
-            if (iptv != null && iptv.variantIndex + 1 < iptv.variantCount) {
+            if (iptv != null && hasCopies) {
                 Log.w(TAG) { "live stream $reason — reopen budget exhausted, trying the next copy" }
-                stallBudget.reset()
-                live.retrying = true
-                scope.launch { retryStream() }
-                return
+                return moveToNextCopy()
             }
             Log.w(TAG) { "live stream $reason — reopen budget exhausted" }
             interrupted()
@@ -1249,6 +1338,7 @@ class LivePlayerSession(
     private fun letGoOfStream() {
         stallGuard.disarm()
         variantFallback.disarm()
+        copyMove?.cancel()
         letGo = true
         engine.stop()
     }
@@ -1348,6 +1438,8 @@ class LivePlayerSession(
         /** [SessionChoice.options]' first: watch from the start; the second watches live. */
         private const val WATCH_FROM_START = 0
 
+        /** Plebz: how often a move to another copy looks whether the transition under way is over. */
+        private val IDLE_RECHECK = 250.milliseconds
         private val HEARTBEAT = 10.seconds
         private val FIRST_HEARTBEAT = 3.seconds
         private val CLOCK_READY_TIMEOUT = 15.seconds

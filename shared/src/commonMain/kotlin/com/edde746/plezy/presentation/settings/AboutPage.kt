@@ -36,6 +36,8 @@ internal class AboutPage(
         T.about.versionLabel(version),
         T.about.appDescription,
         unprotectedSecrets?.let { T.about.secretsInFile(it) },
+        // Plebz: both databases ask to be named where a user comes across it.
+        T.plebzSettings.webSkipMarkersCredit,
         // Plebz: TMDB's terms ask every app that shows its data for this sentence (Plebz 2.x's About shows it too).
         TMDB_NOTICE,
     ).joinToString("\n")

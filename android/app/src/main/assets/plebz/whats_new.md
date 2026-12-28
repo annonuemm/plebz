@@ -13,6 +13,26 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.2.0 (Build 1018)
+
+### Intro und Abspann überspringen
+- Hat dein Server zu einer Folge oder einem Film keine Sprungstellen, kann Plebz sie jetzt aus dem Internet holen. Bei internationalen Serien klappt das meistens, bei deutschen seltener.
+- Du schaltest es selbst ein: Einstellungen → Bedienung im Player → „Sprungstellen aus dem Internet“.
+- Beim Abspann erscheint damit nur der Knopf, Plebz springt nicht von selbst weiter.
+
+### Live-TV über IPTV
+- Fällt ein Sender aus, der in mehreren Fassungen vorliegt, probiert Plebz alle durch und fängt danach wieder vorne an. Viele Sender kommen so nach kurzer Störung von selbst zurück.
+- Bleibt ein Sender weg, sagt Plebz es dir, und du kannst es mit einem Druck neu versuchen.
+
+### Server
+- Ist ein Server aus oder antwortet nicht, hält er den Start nicht mehr lange auf. Sobald er wieder da ist, findet Plebz ihn von selbst.
+- Detailseiten bei Plex warten nicht mehr auf schlafende Festplatten.
+
+### Behoben
+- Reißt die Verbindung beim Schauen kurz ab, läuft der Film danach weiter.
+- Bild-Untertitel von Jellyfin werden zuverlässiger erkannt.
+- Die Sicherheit bei Untertiteln ist verbessert.
+
 ## 2.1.2 (Build 1014)
 
 ### Live-TV über IPTV

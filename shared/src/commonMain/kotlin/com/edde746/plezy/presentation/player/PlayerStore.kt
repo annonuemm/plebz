@@ -61,6 +61,7 @@ import dev.edde746.mpv.engine.PlayerEngine
 import dev.edde746.mpv.engine.ShaderFile
 import dev.edde746.mpv.engine.ShaderFiles
 import dev.edde746.mpv.engine.ShaderPreset
+import dev.edde746.mpv.engine.SkipKind
 import dev.edde746.mpv.engine.SkipSegment
 import dev.edde746.mpv.engine.SkipSegments
 import dev.edde746.mpv.engine.Track
@@ -2834,8 +2835,14 @@ class PlayerStore(
      */
     private fun segments(): List<SkipSegment> = when {
         !engineState.loaded || info.resolving || info.live -> emptyList()
+        // Plebz: the file's own chapters know better than the web.
+        info.segmentsFromWeb -> skipSegments(engineState.chapters to engineState.durationSeconds).ifEmpty { info.segments.orEmpty() }
         else -> info.segments ?: skipSegments(engineState.chapters to engineState.durationSeconds)
     }
+
+    /** Plebz: credits whose time is from the web, which may be another release's: the button offers them, nothing acts on them. */
+    private fun creditsFromWeb(segment: SkipSegment): Boolean =
+        info.segmentsFromWeb && segment.kind == SkipKind.CREDITS && info.segments?.contains(segment) == true
 
     /**
      * Up next may come up: a next episode, a loaded file that didn't fail and isn't live, no sleep timer for the end of
@@ -2853,7 +2860,7 @@ class PlayerStore(
      * next episode only with auto-play of it on.
      */
     private fun autoSkipAllowed(segment: SkipSegment): Boolean =
-        watchUi?.canChangeEpisode != false && (!playsNextEpisode(segment) || info.nextEpisode?.autoplay == true)
+        watchUi?.canChangeEpisode != false && !creditsFromWeb(segment) && (!playsNextEpisode(segment) || info.nextEpisode?.autoplay == true)
 
     private fun evaluateSkip() {
         // Credits to the end of a room already at its end have nothing left to skip, unless they play the next episode.
@@ -2882,7 +2889,7 @@ class PlayerStore(
         }
         // From the credits when the chapters have them (unless the profile turned credits off), else the countdown's
         // length before the end; without auto-play at the end, where it waits to be asked without a countdown.
-        val credits = if (info.skipping.credits != SkipMode.OFF) SkipSegments.creditsStart(segments()) else null
+        val credits = if (info.skipping.credits != SkipMode.OFF) SkipSegments.creditsStart(segments().filterNot(::creditsFromWeb)) else null
         val style = info.endStyle
         val start = when {
             next == null || !upNextEligible() -> null

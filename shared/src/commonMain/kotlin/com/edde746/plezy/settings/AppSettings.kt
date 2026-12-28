@@ -444,6 +444,9 @@ object AppSettings {
     val skipCreditsMode = setting("skip_credits_mode", SkipMode.BUTTON, SkipMode.serializer(), E)
     val forceSkipMarkerFallback = bool("force_skip_marker_fallback", false, E)
 
+    /** Plebz: intro and credits times from TheIntroDB and IntroDB for a title whose server has none; they learn what plays. */
+    val webSkipMarkers = bool("plebz_web_skip_markers", false, R_E)
+
     /** Seconds the skip button counts down in [SkipMode.AUTO]. */
     val autoSkipDelay = int("auto_skip_delay", 5, E)
 
@@ -777,7 +780,7 @@ object AppSettings {
             enableHardwareDecoding, enableHdr, cacheSizeMegabytes, hdrToneMapping, seekTimeSmall, seekTimeLarge, rewindOnResume,
             sleepTimerDuration, audioSyncOffset, subtitleSyncOffset, subtitleSearchLanguage, volume, rotationLocked,
             rememberTrackSelections, followServerTrackSelections, showChapterMarkersOnTimeline,
-            clickVideoTogglesPlayback, skipIntroMode, skipCreditsMode, forceSkipMarkerFallback, autoSkipDelay,
+            clickVideoTogglesPlayback, skipIntroMode, skipCreditsMode, forceSkipMarkerFallback, webSkipMarkers, autoSkipDelay,
             introPattern, creditsPattern, showPlaybackInfo, autoHidePlaybackInfo, matchContentFrameRate,
             matchContentResolution, matchRefreshRate, matchDynamicRange, displaySwitchDelay, dvConversionMode,
             disableDolbyVision, hdrSdrConversion,

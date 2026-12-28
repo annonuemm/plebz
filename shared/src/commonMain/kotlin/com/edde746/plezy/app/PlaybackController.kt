@@ -1,5 +1,6 @@
 package com.edde746.plezy.app
 
+import com.edde746.plezy.playback.markers.PlebzWebMarkers
 import kotlinx.coroutines.Dispatchers
 import com.edde746.plezy.backend.ScrubPreviewSource
 import com.edde746.plezy.backend.TranscodeQualityPreset
@@ -230,6 +231,9 @@ internal class PlaybackController(
 
     private var exiting: Job? = null
 
+    /** Plebz: intro and credits times for titles whose server has none, when the viewer switched that on. */
+    private val webMarkers = PlebzWebMarkers(graph.http)
+
     /**
      * What every server item's playback shares. Its last reports finish in the graph's scope: after the player closed,
      * and after the app session closed with a playback open.
@@ -262,6 +266,9 @@ internal class PlaybackController(
             playbackAllowed = ::playbackAllowed,
             downloadedEpisodes = downloadedEpisodes,
             requests = graph.requestDispatcher,
+            webMarkers = { backend, item ->
+                PlebzWebMarkers.titleIdOf(item)?.let { webMarkers.markers(PlebzWebMarkers.subjectOf(item, backend.fetchExternalIds(it))) }.orEmpty()
+            },
         )
     }
 

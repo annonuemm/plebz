@@ -385,7 +385,8 @@ internal object PlebzTopicLayouts {
             T.settings.autoPlayAndSkip,
             pick(
                 VideoPlaybackPage.AUTO_PLAY_NEXT, VideoPlaybackPage.SHUFFLE_FROM_BEGINNING, VideoPlaybackPage.PLAY_NEXT_COUNTDOWN,
-                VideoPlaybackPage.END_OF_EPISODE, VideoPlaybackPage.END_CARD_BACK_FROM, VideoPlaybackPage.SKIP_INTRO, VideoPlaybackPage.SKIP_CREDITS, VideoPlaybackPage.FORCE_MARKER_FALLBACK,
+                VideoPlaybackPage.END_OF_EPISODE, VideoPlaybackPage.END_CARD_BACK_FROM, VideoPlaybackPage.SKIP_INTRO, VideoPlaybackPage.SKIP_CREDITS,
+                VideoPlaybackPage.WEB_SKIP_MARKERS, VideoPlaybackPage.FORCE_MARKER_FALLBACK,
                 VideoPlaybackPage.AUTO_SKIP_DELAY,
             ) + notOnTv(VideoPlaybackPage.INTRO_PATTERN) + notOnTv(VideoPlaybackPage.CREDITS_PATTERN),
         ),

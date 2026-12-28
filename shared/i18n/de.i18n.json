@@ -2989,6 +2989,8 @@
     "matchFrameRateLiveTvDescription": "Schaltet die Bildwiederholrate beim Umschalten im Live-TV mit um",
     "liveStreamCopy": "Stream-Kopie",
     "liveStreamCopyNumber": "Kopie ${index} von ${total}",
+    "liveChannelUnavailable": "Der Sender ist gerade nicht verfügbar. Drücke auf Wiedergabe, um es erneut zu versuchen.",
+    "liveChannelTryingAgain": "Der Sender ist gerade gestört. Es wird weiter versucht …",
     "liveStreamCopyShort": "Kopie ${index}/${total}",
     "refreshInterval": "Automatisch neu laden",
     "refreshIntervalDaily": "Täglich",
@@ -3094,6 +3096,9 @@
     "desktopDescription": "Seitenleisten-Navigation für Maus und Tastatur"
   },
   "plebzSettings": {
+    "webSkipMarkers": "Sprungstellen aus dem Internet",
+    "webSkipMarkersDescription": "Fehlen sie am Server, erfahren TheIntroDB und IntroDB Titel, Folge und deine IP-Adresse",
+    "webSkipMarkersCredit": "Sprungstellen aus dem Internet: TheIntroDB (theintrodb.org) und IntroDB (introdb.app)",
     "dolbyDigitalOutput": "Ton als Dolby Digital senden",
     "dolbyDigitalDescription": "Für Boxen, die immer durchreichen: Ohne das kommt bei manchen Soundbars normaler Stereo-Ton (Trailer, Live-TV) nicht an.",
     "dolbyDigitalAuto": "Automatisch",

@@ -33,6 +33,9 @@
         <domain includeSubdomains="true">openligadb.de</domain>
         <domain includeSubdomains="true">wikimedia.org</domain>
         <domain includeSubdomains="true">wikipedia.org</domain>
+        <!-- Plebz: intro and credits times for titles whose server has none. -->
+        <domain includeSubdomains="true">theintrodb.org</domain>
+        <domain includeSubdomains="true">introdb.app</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

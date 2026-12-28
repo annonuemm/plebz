@@ -199,7 +199,12 @@ class PlaybackSession(
 
         // While a reload runs the old file stays paused: a pause or play then is for the file that opens.
         override fun setPaused(paused: Boolean) {
-            if (transition != null) pausedDuringReload = paused else output.setPaused(paused)
+            if (transition != null) {
+                pausedDuringReload = paused
+                return
+            }
+            file?.viewerPlaying = !paused
+            output.setPaused(paused)
         }
     }
 
@@ -470,7 +475,8 @@ class PlaybackSession(
             context.item, source.mediaIndex, result.selectedMediaSourceId, offline = context.usesLocalMedia,
             serial = (mutableOpened.value?.serial ?: 0) + 1, loadId = newFile.loadId, startMs = millis(partStart + startAt),
         )
-        output.setPaused(!(target.autoStart && env.playbackAllowed()))
+        newFile.viewerPlaying = target.autoStart && env.playbackAllowed()
+        output.setPaused(!newFile.viewerPlaying)
         addSidecars(newFile, sidecars)
 
         if (rollback == null) trackManager?.dispose()
@@ -538,6 +544,7 @@ class PlaybackSession(
                 fileInfo = playing.backend != null || !result.downloadedQuality.isOriginal,
                 chapters = if (sameItem) it.chapters else null,
                 segments = if (sameItem) it.segments else null,
+                segmentsFromWeb = sameItem && it.segmentsFromWeb,
                 scrubPreview = if (sameItem && it.scrubPreview != null && previous.result.mediaInfo?.partId == result.mediaInfo?.partId) it.scrubPreview else null.also { _ -> if (rollback == null) it.scrubPreview?.dispose() },
                 // Another item's neighbours aren't this one's: until its lookup lands, the queue shown marks it alone.
                 nextEpisode = if (sameItem) it.nextEpisode else null,
@@ -628,7 +635,6 @@ class PlaybackSession(
         // A transcode whose server session is gone plays nothing more of the video: its skips, end and errors aren't the
         // video's, which stays where it was until it reopens.
         if (file.transcodeLost) return
-        if (!reported.eof) file.viewerPlaying = !reported.paused
         followOpen(file, reported)
         val error = reported.error
         if (error != null) {
@@ -715,7 +721,11 @@ class PlaybackSession(
         if (backend != null) trackStart(item, backend, trackedAt(state, file), playing = !state.paused)
         if (!sleepRestarted) {
             sleepRestarted = true
-            env.sleepTimer?.bindPlayback(this) { output.setPaused(true) }
+            env.sleepTimer?.bindPlayback(this) {
+                // Plebz: a stream that dies after the timer paused it stays paused.
+                this.file?.viewerPlaying = false
+                output.setPaused(true)
+            }
             env.sleepTimer?.restartIfNeeded()
         }
         if (mutableInfo.value.scrubPreview == null) {
@@ -734,7 +744,11 @@ class PlaybackSession(
             }
         }
         // The extras the open found empty may have been a stale cached row: the server is asked again.
-        if (mutableInfo.value.chapters == null && mutableInfo.value.segments == null) scope.launch { loadExtras(playing, forceRefresh = true) }
+        // Plebz: only then, the server's last word, is the web asked for what it hasn't got.
+        webMarkersDue = item.globalKey
+        scope.launch {
+            if (mutableInfo.value.chapters == null && mutableInfo.value.segments == null) loadExtras(playing, forceRefresh = true) else loadWebMarkers(playing)
+        }
     }
 
     private fun followPosition(file: EngineFile, state: EngineState) {
@@ -792,15 +806,7 @@ class PlaybackSession(
         file.endJudged = true
         val playing = file.playing
         val timeline = playing.result.mediaInfo?.partTimeline
-        if (timeline != null && timeline.hasNext) {
-            file.endIntercepted = true
-            val next = timeline.parts[timeline.currentIndex + 1].start
-            // Stream ids are the part's: the next part picks its own.
-            reload(playing.target.copy(startPosition = next, audioStreamId = null, autoStart = true), "next part", showError = true)
-            return reported.copy(eof = false, buffering = true)
-        }
-        if (playing.context.usesLocalMedia || transition != null) return reported
-        val intercepted = eofRecovery.interceptEof(
+        val died = !playing.context.usesLocalMedia && transition == null && eofRecovery.interceptEof(
             EofReport(
                 positionMillis = millis(itemSeconds(reported.positionSeconds, file)),
                 playerDurationMillis = if (timeline == null) millis(reported.durationSeconds) else 0,
@@ -813,8 +819,11 @@ class PlaybackSession(
                 serverStopped = tracker?.stoppedByServer == true,
             ),
         )
-        file.endIntercepted = intercepted
-        return if (intercepted) reported.copy(eof = false, buffering = true) else reported
+        val nextPart = if (died || timeline == null) null else timeline.parts.getOrNull(timeline.currentIndex + 1)
+        // Stream ids are the part's: the next part picks its own.
+        nextPart?.let { reload(playing.target.copy(startPosition = it.start, audioStreamId = null, autoStart = true), "next part", showError = true) }
+        file.endIntercepted = died || nextPart != null
+        return if (file.endIntercepted) reported.copy(eof = false, buffering = true) else reported
     }
 
     /**
@@ -1672,7 +1681,9 @@ class PlaybackSession(
         val fileBefore = back.file
         if (fileBefore != null && fileBefore.rendered && !fatal) {
             back.playing.backend?.let { trackStart(back.playing.item, it, trackedNow(fileBefore), playing = back.wasPlaying) }
-            if (pausedDuringReload?.not() ?: back.wasPlaying) output.setPaused(false)
+            val plays = pausedDuringReload?.not() ?: back.wasPlaying
+            fileBefore.viewerPlaying = plays
+            if (plays) output.setPaused(false)
         }
         if (back.showError && back.restoreFailure == null) showNotice(T.messages.errorLoading(message))
     }
@@ -1737,12 +1748,41 @@ class PlaybackSession(
             updateInfo {
                 it.copy(
                     chapters = chapters,
-                    segments = segmentsOf(extras.markers, durationSeconds),
+                    // Plebz: a second read that finds none either leaves what the web had.
+                    segments = segmentsOf(extras.markers, durationSeconds) ?: it.segments.takeIf { _ -> it.segmentsFromWeb },
+                    segmentsFromWeb = extras.markers.isEmpty() && it.segmentsFromWeb,
                 )
             }
         } finally {
             if (extrasLoading == key) extrasLoading = null
         }
+        if (webMarkersDue == key) loadWebMarkers(playing)
+    }
+
+    /** Plebz: the item that showed its first frame: from there on the web may be asked, as the server's answer comes. */
+    private var webMarkersDue: String? = null
+
+    /** Plebz: the item whose markers the web was asked for: once an item. */
+    private var webMarkersFor: String? = null
+
+    /**
+     * Plebz: intro and credits times from the web for an item whose server has none, when the viewer switched that on.
+     * Never awaited by the playback; a server's own that come meanwhile stay. Other people's times: they bring up the
+     * skip button, but neither up next nor the watched mark starts at their credits ([SkipSegment.toEnd]).
+     */
+    private suspend fun loadWebMarkers(playing: Playing) {
+        val ask = env.webMarkers ?: return
+        val key = playing.item.globalKey
+        val backend = playing.backend ?: return
+        val shown = { current?.item?.globalKey == key && mutableInfo.value.segments == null }
+        if (webMarkersFor == key || request?.offline == true || !shown() || !env.settings.value(AppSettings.webSkipMarkers)) return
+        val modes = mutableInfo.value.skipping
+        if (modes.intros == SkipMode.OFF && modes.credits == SkipMode.OFF) return
+        webMarkersFor = key
+        val markers = loading("the markers from the web") { ask(backend, playing.item) }.orEmpty()
+        if (!shown()) return
+        val segments = segmentsOf(markers, 0.0) ?: return
+        updateInfo { it.copy(segments = segments, segmentsFromWeb = true) }
     }
 
     /**
@@ -2146,7 +2186,10 @@ class PlaybackSession(
         var error: EngineError? = null
         var wasPlaying = false
 
-        /** Whether the viewer had it playing before its end: what a recovery of a dying stream keeps. */
+        /**
+         * Whether the viewer has it playing, which a recovery of a dying stream keeps: as it was opened or asked since,
+         * since the engine pauses a file on its own as it ends, and may say so before it says that it ended.
+         */
         var viewerPlaying = playing.target.autoStart
         var restarts = 0
         var lastRead: Double? = null

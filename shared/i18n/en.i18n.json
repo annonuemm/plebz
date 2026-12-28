@@ -2986,6 +2986,8 @@
     "matchFrameRateLiveTvDescription": "Also switches display refresh rate when tuning Live TV channels",
     "liveStreamCopy": "Stream copy",
     "liveStreamCopyNumber": "Copy ${index} of ${total}",
+    "liveChannelUnavailable": "The channel is not available right now. Press play to try again.",
+    "liveChannelTryingAgain": "The channel has a problem right now. Still trying …",
     "liveStreamCopyShort": "Copy ${index}/${total}",
     "refreshInterval": "Auto refresh",
     "refreshIntervalDaily": "Daily",
@@ -3091,6 +3093,9 @@
     "desktopDescription": "Sidebar navigation for mouse and keyboard"
   },
   "plebzSettings": {
+    "webSkipMarkers": "Skip times from the internet",
+    "webSkipMarkersDescription": "If your server has none, TheIntroDB and IntroDB learn the title, episode and your IP address",
+    "webSkipMarkersCredit": "Skip times from the internet: TheIntroDB (theintrodb.org) and IntroDB (introdb.app)",
     "dolbyDigitalOutput": "Send sound as Dolby Digital",
     "dolbyDigitalDescription": "For boxes set to always pass through: without it some soundbars play plain stereo (trailers, live TV) as silence.",
     "dolbyDigitalAuto": "Automatic",

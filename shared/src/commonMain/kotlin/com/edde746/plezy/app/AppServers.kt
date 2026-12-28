@@ -397,9 +397,11 @@ class AppServers internal constructor(
             }
         }
         if (!graph.foreground.value) libraryEvents.suspend()
+        manager.setAppInFront(graph.foreground.value)
         // Subscribed before this returns: the app coming to the front right after the check above resumes the channels.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             graph.foreground.drop(1).collect { foreground ->
+                manager.setAppInFront(foreground)
                 if (foreground) {
                     libraryEvents.resume()
                     offlineWatchSync.onAppResumed()

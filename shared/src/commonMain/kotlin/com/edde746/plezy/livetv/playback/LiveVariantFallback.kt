@@ -15,14 +15,66 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
- * The copy after the one [session] plays, or null when it plays the last one or has only one. Forward-only: a run of
- * dead copies stops at the last one instead of looping forever.
+ * The copy after the one [session] plays, the first after the last one, or null when it has only one. 2.x stopped at the
+ * last copy; channels often fail for a moment only, so the copies go round (the user, 2026-12-28). [LiveCopyRounds]
+ * paces that and ends it.
  */
-fun nextLiveVariant(session: LiveTvPlaybackSession): Int? {
-    val next = session.variantIndex + 1
-    return if (next < session.variantCount) next else null
+fun nextLiveVariant(session: LiveTvPlaybackSession): Int? =
+    if (session.variantCount > 1) (session.variantIndex + 1) % session.variantCount else null
+
+/**
+ * The rounds through a channel's copies since one last played for good ([reset]). The first copies follow each other at
+ * once; from the third on, and more so before a new round, some time lies between two opens: a provider takes a burst of
+ * them for abuse and refuses the viewer's address for minutes. After [ROUNDS] rounds without a copy that plays it is over.
+ */
+class LiveCopyRounds(private val timeSource: TimeSource = TimeSource.Monotonic) {
+    /** What follows a failed copy: the next one after [wait]; [roundOver] when every copy failed since the last such. */
+    data class Step(val wait: Duration, val roundOver: Boolean)
+
+    private var failed = 0
+    private var openedAt: TimeMark? = null
+
+    /**
+     * What a copy opened now gets for its first picture beyond the guard's patience: more with every round, or a channel
+     * slow on every copy would be left each time just before it plays.
+     */
+    fun patience(count: Int): Duration = if (count > 0) PATIENCE_PER_ROUND * (failed / count) else Duration.ZERO
+
+    /** A stream was opened: the time to the next open runs from here. */
+    fun opened() {
+        openedAt = timeSource.markNow()
+    }
+
+    fun reset() {
+        failed = 0
+    }
+
+    /** One of [count] copies failed; null when that was the last round's last one. */
+    fun onFailed(count: Int): Step? {
+        failed++
+        val roundOver = failed % count == 0
+        val round = failed / count
+        if (roundOver && round >= ROUNDS) return null
+        val gap = when {
+            roundOver -> ROUND_GAP * round
+            failed <= AT_ONCE -> Duration.ZERO
+            else -> COPY_GAP
+        }
+        val since = openedAt?.elapsedNow() ?: Duration.ZERO
+        return Step((gap - since).coerceAtLeast(Duration.ZERO), roundOver)
+    }
+
+    companion object {
+        const val ROUNDS = 3
+        private const val AT_ONCE = 2
+        val COPY_GAP: Duration = 4.seconds
+        val ROUND_GAP: Duration = 10.seconds
+        val PATIENCE_PER_ROUND: Duration = 5.seconds
+    }
 }
 
 /**
@@ -75,12 +127,13 @@ fun isOffAirClip(durationSeconds: Double, fileFormat: String?): Boolean {
 }
 
 /**
- * Watches the open of a merged channel's copy and steps to the next copy when:
+ * Watches the open of a merged channel's copy and reports it failed ([arm]'s onFailed) when:
  * 1. No first frame arrives within [patience] + live buffer lead (5s + Live-Puffer),
  * 2. The opened stream reports a finite off-air clip shape ([isOffAirClip]), or
  * 3. The stream hits EOF within [OFF_AIR_CLIP_LIMIT] (60s) of opening (reopened once if [onEndedOnce] is supplied to
  *    distinguish a dropped feed from a looping off-air clip; moved past immediately if it ends again within
  *    [REPEAT_END_WINDOW]).
+ * A copy still playing [OFF_AIR_CLIP_LIMIT] after its open is the channel (onSettled).
  */
 class LiveVariantFallbackGuard(
     private val scope: CoroutineScope,
@@ -93,9 +146,9 @@ class LiveVariantFallbackGuard(
         val since: Instant,
         val loadId: Long,
         val session: LiveTvPlaybackSession,
-        val next: Int,
-        val onMoveToVariant: (Int) -> Unit,
+        val onFailed: () -> Unit,
         val onEndedOnce: (() -> Unit)?,
+        val onSettled: () -> Unit,
     ) {
         var started = false
         var framed = false
@@ -111,19 +164,20 @@ class LiveVariantFallbackGuard(
         session: LiveTvPlaybackSession,
         loadId: Long,
         lead: Duration = Duration.ZERO,
-        onMoveToVariant: (Int) -> Unit,
+        onFailed: () -> Unit,
         onEndedOnce: (() -> Unit)? = null,
+        onSettled: () -> Unit = {},
     ) {
         disarm()
-        val next = nextLiveVariant(session) ?: return
+        if (session.variantCount <= 1) return
         val startedAt = clock.now()
-        val w = Watch(startedAt, loadId, session, next, onMoveToVariant, onEndedOnce)
+        val w = Watch(startedAt, loadId, session, onFailed, onEndedOnce, onSettled)
         watch = w
         val wait = patience + lead
         w.timer = scope.launch {
             delay(wait)
             if (watch !== w || w.framed) return@launch
-            moveOn(w, "showed no picture after ${wait.inWholeSeconds}s")
+            failed(w, "showed no picture after ${wait.inWholeSeconds}s")
         }
     }
 
@@ -137,7 +191,7 @@ class LiveVariantFallbackGuard(
         if (state.loaded) {
             w.started = true
             if (isOffAirClip(state.durationSeconds, state.fileFormat)) {
-                moveOn(
+                failed(
                     w,
                     "is a ${(state.durationSeconds * 1000).toLong()} ms clip (format ${state.fileFormat}), not a live stream",
                 )
@@ -168,7 +222,9 @@ class LiveVariantFallbackGuard(
         val left = OFF_AIR_CLIP_LIMIT - elapsed
         w.timer = scope.launch {
             if (left > Duration.ZERO) delay(left)
-            if (watch === w) release(w)
+            if (watch !== w) return@launch
+            release(w)
+            w.onSettled()
         }
     }
 
@@ -178,6 +234,7 @@ class LiveVariantFallbackGuard(
         val age = now - w.since
         if (age > OFF_AIR_CLIP_LIMIT) {
             release(w)
+            w.onSettled()
             return
         }
         val copy = copyKey(w)
@@ -186,7 +243,7 @@ class LiveVariantFallbackGuard(
         val reopen = w.onEndedOnce
         if (reopen == null || endedJustBefore) {
             lastEnd = null
-            moveOn(w, "ended ${age.inWholeSeconds}s after open${if (endedJustBefore) " again" else ""} — off-air clip")
+            failed(w, "ended ${age.inWholeSeconds}s after open${if (endedJustBefore) " again" else ""} — off-air clip")
             return
         }
         lastEnd = LastEnd(copy, now)
@@ -195,12 +252,11 @@ class LiveVariantFallbackGuard(
         reopen()
     }
 
-    private fun moveOn(w: Watch, reason: String) {
+    private fun failed(w: Watch, reason: String) {
         if (watch !== w) return
         release(w)
-        Log.i(TAG) { "Live TV: ${copyLabel(w)} $reason — trying copy ${w.next + 1}" }
-        w.session.copyMemoryKey?.let { key -> LiveCopyMemory.remember(key, w.next, clock.now()) }
-        w.onMoveToVariant(w.next)
+        Log.i(TAG) { "Live TV: ${copyLabel(w)} $reason" }
+        w.onFailed()
     }
 
     private fun release(w: Watch) {

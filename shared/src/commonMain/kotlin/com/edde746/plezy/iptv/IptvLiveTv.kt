@@ -690,7 +690,7 @@ data class IptvStreamVariant(val url: String, val headers: Map<String, String> =
 
 /**
  * A channel's stream: the playlist's URL at the live edge, with the headers the playlist demands. When duplicate
- * channels are merged, [recover] steps to the next copy so a dead stream falls back automatically.
+ * channels are merged, [recover] steps to the next copy, from the last one to the first.
  */
 class IptvPlaybackSession(
     private val variants: List<IptvStreamVariant>,
@@ -772,11 +772,8 @@ class IptvPlaybackSession(
     }
 
     override suspend fun recover(directStream: Boolean, directStreamAudio: Boolean): LiveTvPlaybackSession {
-        // Plebz: copies never wrap round to the first (Plebz 2.x): past the last one the same copy is tried again.
-        if (variants.size <= 1 || clampedIndex + 1 >= variants.size) return this
-        val next = clampedIndex + 1
-        copyMemoryKey?.let { LiveCopyMemory.remember(it, next, clock.now()) }
-        return IptvPlaybackSession(variants, next, copyMemoryKey, clock, catchup, archiveIndex, openedAt)
+        // Plebz: the copies go round; the player paces that itself (LivePlayerSession.moveToNextCopy).
+        return selectVariant((clampedIndex + 1) % variants.size)
     }
 }
 

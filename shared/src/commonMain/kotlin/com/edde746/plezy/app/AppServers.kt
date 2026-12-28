@@ -153,8 +153,11 @@ class AppServers internal constructor(
     /** Plebz: the IPTV sources of this device, and their Live TV beside the servers'. */
     val iptvSources = IptvSources(graph.secrets)
 
+    /** Plebz: what the IPTV files on the device are encrypted with. */
+    private val iptvFileSeal = com.edde746.plezy.iptv.IptvFileSeal(graph.secrets)
+
     /** Plebz: playlists copied in from a file on the device or a USB stick. */
-    val iptvLocalFiles = com.edde746.plezy.iptv.IptvLocalFiles(graph.filesDirectory)
+    val iptvLocalFiles = com.edde746.plezy.iptv.IptvLocalFiles(graph.filesDirectory, iptvFileSeal)
 
     /** Plebz: a playlist and guide loader that also reads [iptvLocalFiles]. */
     fun iptvLoader() = IptvLoader(graph.http, localFiles = iptvLocalFiles)
@@ -169,7 +172,7 @@ class AppServers internal constructor(
         clock = graph.clock,
         mergeDuplicates = { data.deviceSettings.value(AppSettings.iptvMergeDuplicateChannels) },
         channelsFor = { data.deviceSettings.value(AppSettings.iptvRefreshIntervalDays).coerceAtLeast(1).days },
-        diskCache = FileIptvCache(graph.filesDirectory),
+        diskCache = FileIptvCache(graph.filesDirectory, iptvFileSeal),
         onCacheUpdated = { iptvReloadCounter.value++ },
         publicLogos = { if (data.deviceSettings.value(AppSettings.iptvPublicLogoFallback)) publicLogoIndex else null },
         work = kotlinx.coroutines.Dispatchers.Default,
@@ -348,6 +351,8 @@ class AppServers internal constructor(
         scope.launch {
             profiles.active.map { it?.id }.distinctUntilChanged().collect { iptvSources.useProfile(it) }
         }
+        // Plebz: playlist files taken in up to 2.1.1 lie unencrypted.
+        scope.launch { iptvLocalFiles.sealEarlier() }
         scope.launch {
             try {
                 clientIdentifier = identity.getOrCreateClientIdentifier()

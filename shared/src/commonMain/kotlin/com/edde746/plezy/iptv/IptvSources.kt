@@ -21,6 +21,12 @@ import kotlin.random.Random
  */
 class IptvSources(private val secrets: SecretStore) {
     private val mutableSources = MutableStateFlow<List<IptvSource>>(emptyList())
+
+    /** Plebz: a list and where it is kept: another [key] is another profile's list, not a change of this one. */
+    internal data class Listed(val key: String, val sources: List<IptvSource>)
+
+    private val mutableListed = MutableStateFlow(Listed(KEY, emptyList()))
+    internal val listed: StateFlow<Listed> = mutableListed.asStateFlow()
     private val writes = Mutex()
     private var loaded = false
     private var profileId: String? = null
@@ -50,10 +56,15 @@ class IptvSources(private val secrets: SecretStore) {
     suspend fun load() {
         writes.withLock {
             if (loaded) return
-            mutableSources.value = read(key)
+            show(read(key))
             loaded = true
             redact(mutableSources.value)
         }
+    }
+
+    private fun show(list: List<IptvSource>) {
+        mutableSources.value = list
+        mutableListed.value = Listed(key, list)
     }
 
     /** Adds [source], or replaces the stored one with its id in place. */
@@ -107,7 +118,7 @@ class IptvSources(private val secrets: SecretStore) {
         writes.withLock {
             val next = edit(mutableSources.value)
             secrets.put(key, encode(next))
-            mutableSources.value = next
+            show(next)
             redact(next)
         }
     }

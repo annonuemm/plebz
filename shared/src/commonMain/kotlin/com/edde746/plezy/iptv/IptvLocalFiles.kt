@@ -1,6 +1,7 @@
 package com.edde746.plezy.iptv
 
 import com.edde746.plezy.log.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,8 +15,9 @@ import kotlinx.io.writeString
  * storage and the source points at the copy with a `file:` address: the original may sit on a USB stick that is pulled,
  * or in a picker's cache that is cleared, and a source must keep working either way. Changing the original means
  * choosing it again. The copy is named `<source id>__<original name>`, so the form can say which file it was.
+ * Copies are sealed ([IptvFileSeal]); those of up to 2.1.1 were not and are at the next start ([sealEarlier]).
  */
-class IptvLocalFiles(filesDirectory: String, private val dispatcher: CoroutineDispatcher = Dispatchers.Default) {
+class IptvLocalFiles(filesDirectory: String, private val seal: IptvFileSeal, private val dispatcher: CoroutineDispatcher = Dispatchers.Default) {
     private val directory = Path(filesDirectory, "iptv_files")
 
     /** Copies [text] in as [sourceId]'s playlist named [name], replacing an earlier copy; the address the source stores. */
@@ -24,10 +26,32 @@ class IptvLocalFiles(filesDirectory: String, private val dispatcher: CoroutineDi
         val safe = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "playlist.m3u" }
         val target = Path(directory, "${sourceId}__$safe")
         val temporary = Path(directory, "${sourceId}__$safe.tmp")
-        SystemFileSystem.sink(temporary).buffered().use { it.writeString(text) }
+        seal.sink(temporary).use { it.writeString(text) }
         deleteCopies(sourceId)
         SystemFileSystem.atomicMove(temporary, target)
         "$SCHEME${target}"
+    }
+
+    /** Seals the copies that are not yet; one that fails stays as it is, readable, until the next start. */
+    suspend fun sealEarlier() = withContext(dispatcher) {
+        if (!SystemFileSystem.exists(directory)) return@withContext
+        for (file in SystemFileSystem.list(directory)) {
+            try {
+                if (file.name.endsWith(".tmp")) {
+                    // Left by an app that ended while it copied.
+                    if (!seal.isSealed(file)) SystemFileSystem.delete(file, mustExist = false)
+                    continue
+                }
+                if (seal.isSealed(file)) continue
+                val temporary = Path(directory, "${file.name}.sealing.tmp")
+                SystemFileSystem.source(file).buffered().use { plain -> seal.sink(temporary).use { plain.transferTo(it) } }
+                SystemFileSystem.atomicMove(temporary, file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, e) { "a local playlist could not be sealed" }
+            }
+        }
     }
 
     /** Forgets [sourceId]'s copy, for a source that is removed. */
@@ -45,7 +69,7 @@ class IptvLocalFiles(filesDirectory: String, private val dispatcher: CoroutineDi
         // Only the app's own copies: an address naming any other file is not read.
         if (path.parent?.toString() != directory.toString()) throw IptvLoadException("the playlist file is not the app's copy")
         if (!SystemFileSystem.exists(path)) throw IptvLoadException("the playlist file is gone; choose it again")
-        SystemFileSystem.source(path).buffered().use { source ->
+        (if (seal.isSealed(path)) seal.source(path) else SystemFileSystem.source(path).buffered()).use { source ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val read = source.readAtMostTo(buffer, 0, buffer.size)

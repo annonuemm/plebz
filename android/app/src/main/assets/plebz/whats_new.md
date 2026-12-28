@@ -13,6 +13,17 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.1.2 (Build 1014)
+
+### Live-TV über IPTV
+- Senderliste und Programm werden nur noch so oft neu geladen, wie du es unter „Automatisch neu laden“ eingestellt hast.
+- Das Programm reicht jetzt so weit voraus wie dieser Zeitraum, bei „Alle 7 Tage“ also eine ganze Woche. Voraussetzung ist, dass dein Anbieter so viel liefert. Bei sehr großen Listen kann es weniger sein.
+- Deine gespeicherten Senderlisten sind auf dem Gerät besser geschützt.
+- Nach dem Update lädt Plebz deine Sender einmal neu. Das kann bei großen Listen etwa eine Minute dauern.
+
+### Untertitel am Fernseher
+- Die eingestellte Größe ist jetzt in jedem Film gleich. Bisher waren Untertitel bei sehr breiten Filmen kleiner.
+
 ## 2.1.1 (Build 1010)
 
 ### Simkl: bitte einmal neu verbinden

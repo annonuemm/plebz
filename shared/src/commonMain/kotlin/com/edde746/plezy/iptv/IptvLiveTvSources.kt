@@ -49,7 +49,7 @@ class IptvLiveTvSources(
     init {
         scope.launch {
             sources.load()
-            sources.sources.collect(::rebuild)
+            sources.listed.collect(::rebuild)
         }
     }
 
@@ -65,18 +65,21 @@ class IptvLiveTvSources(
         }
     }
 
-    private fun rebuild(list: List<IptvSource>) {
+    /** Where the shown list is kept ([IptvSources.Listed.key]). */
+    private var shownKey: String? = null
+
+    private fun rebuild(listed: IptvSources.Listed) {
+        val list = listed.sources
         val previous = backends.value.associateBy { it.source.id }
-        val nextIds = list.mapTo(HashSet()) { it.id }
-        // Plebz: clear stored disk cache when a source is removed or its config/credentials changed.
-        if (diskCache != null) {
-            for ((id, old) in previous) {
-                val updated = list.firstOrNull { it.id == id }
-                if (id !in nextIds || (updated != null && updated != old.source)) {
-                    scope.launch { diskCache.clear(id) }
-                }
+        // Plebz: a source removed or set up differently drops its stored copy; another profile's list (or the device's of
+        // before, shown at the start until the profile is known) leaves it, or every change of profile loaded it all again.
+        if (diskCache != null && listed.key == shownKey) {
+            val kept = list.mapTo(HashSet(), ::iptvCacheKey)
+            for (old in previous.values) {
+                if (iptvCacheKey(old.source) !in kept) scope.launch { diskCache.clear(old.source) }
             }
         }
+        shownKey = listed.key
         backends.value = list.map { source ->
             previous[source.id]?.takeIf { it.source == source } ?: IptvBackend(
                 source,

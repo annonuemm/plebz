@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readLine
@@ -52,36 +51,63 @@ interface IptvCacheStore {
 
     suspend fun writeGuide(source: IptvSource, entry: IptvCachedGuide)
 
-    suspend fun clear(sourceId: String)
+    /** Drops what is stored for [source] as configured ([iptvCacheKey]); the same source set up differently keeps its own. */
+    suspend fun clear(source: IptvSource)
+}
+
+/**
+ * Plebz: what [source]'s stored copy is kept under: its id and a short mark of the settings its channels and guide depend
+ * on. Two profiles with the same source set up differently (other groups) keep a copy each, so changing the profile loads
+ * nothing again. The name and the catch-up settings are left out: they change nothing that is stored.
+ */
+internal fun iptvCacheKey(source: IptvSource): String {
+    val parts = listOf(source.kind.name, source.playlistUrl, source.baseUrl, source.username, source.password, source.streamFormat.name) +
+        listOf(source.epgUrls.size.toString()) + source.epgUrls + listOf(source.groups?.size?.toString()) + source.groups.orEmpty()
+    // FNV-1a, 32 bits: tells configurations apart and gives nothing of the credentials away.
+    var hash = 0x811c9dc5u
+    for (part in parts) {
+        for (byte in (part ?: "\u0000").encodeToByteArray()) hash = (hash xor byte.toUByte().toUInt()) * 16777619u
+        hash = (hash xor 0x1Fu) * 16777619u
+    }
+    return "${source.id}-${hash.toString(16).padStart(8, '0')}"
 }
 
 /**
  * File-backed [IptvCacheStore] under `<filesDirectory>/iptv_cache/`:
- * - `<safeId>.channels.json`: channels + XMLTV logos (small, credentials concealed via [IptvCacheSecrets]).
- * - `<safeId>.guide.tsv`: streaming line-by-line TSV of programmes (zero whole-file string allocation on read or write).
+ * - `<key>.channels.json`: channels + XMLTV logos (small, credentials concealed via [IptvCacheSecrets]).
+ * - `<key>.guide.tsv`: streaming line-by-line TSV of programmes (zero whole-file string allocation on read or write).
+ *
+ * Both are sealed whole ([IptvFileSeal]).
  *
  * Best-effort: unreadable or unwriteable cache files are logged and never throw. Writes are serialized per source and
  * committed via unique `.tmp` files + atomic move.
  */
 class FileIptvCache(
     private val directory: String,
+    private val seal: IptvFileSeal,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : IptvCacheStore {
     private val lockMapMutex = Mutex()
     private val perSourceLocks = HashMap<String, Mutex>()
     private var writeSerial = 0L
 
+    private var swept = false
+
     private suspend fun lockFor(sourceId: String): Mutex = lockMapMutex.withLock {
+        if (!swept) {
+            swept = true
+            withContext(dispatcher) { deleteUnsealed() }
+        }
         perSourceLocks.getOrPut(sourceId) { Mutex() }
     }
 
     override suspend fun readChannels(source: IptvSource): IptvCachedChannels? = lockFor(source.id).withLock {
         withContext(dispatcher) {
-            val file = channelsFileFor(source.id)
+            val file = channelsFileFor(source)
             if (!SystemFileSystem.exists(file)) return@withContext null
             val started = TimeSource.Monotonic.markNow()
             try {
-                val stored = SystemFileSystem.source(file).buffered().use { it.readString() }
+                val stored = seal.source(file).use { it.readString() }
                 if (stored.isBlank()) return@withContext null
                 val restored = IptvCacheSecrets.of(source).restore(stored)
                 if (restored == null) {
@@ -106,14 +132,15 @@ class FileIptvCache(
         lockFor(source.id).withLock {
             withContext(dispatcher) {
                 val started = TimeSource.Monotonic.markNow()
-                val target = channelsFileFor(source.id)
-                val temp = Path(cacheDir(), "${safeId(source.id)}.channels.${++writeSerial}.tmp")
+                val target = channelsFileFor(source)
+                val temp = Path(cacheDir(), "${safeId(iptvCacheKey(source))}.channels.${++writeSerial}.tmp")
                 try {
                     SystemFileSystem.createDirectories(cacheDir())
                     val encoded = CACHE_JSON.encodeToString(IptvCachedChannels.serializer(), entry)
                     val concealed = IptvCacheSecrets.of(source).conceal(encoded)
-                    SystemFileSystem.sink(temp).buffered().use { it.writeString(concealed) }
+                    seal.sink(temp).use { it.writeString(concealed) }
                     moveAtomically(temp, target)
+                    deleteEarlierFiles(source.id)
                     Log.i(TAG) {
                         "IPTV cache ${source.name}: stored ${entry.channels.size} channels " +
                             "(${concealed.length / 1024} KB) in ${started.elapsedNow().inWholeMilliseconds} ms"
@@ -130,12 +157,12 @@ class FileIptvCache(
     override suspend fun readGuide(source: IptvSource, minStopEpochSeconds: Long): IptvCachedGuide? =
         lockFor(source.id).withLock {
             withContext(dispatcher) {
-                val file = guideFileFor(source.id)
+                val file = guideFileFor(source)
                 if (!SystemFileSystem.exists(file)) return@withContext null
                 val started = TimeSource.Monotonic.markNow()
                 val secrets = IptvCacheSecrets.of(source)
                 try {
-                    SystemFileSystem.source(file).buffered().use { reader ->
+                    seal.source(file).use { reader ->
                         val header = reader.readLine() ?: return@withContext null
                         val meta = header.split('\t')
                         if (meta.size < 4 || meta[0] != GUIDE_FORMAT_V1) return@withContext null
@@ -218,17 +245,17 @@ class FileIptvCache(
         }
 
     override suspend fun writeGuide(source: IptvSource, entry: IptvCachedGuide) {
-        if (entry.guide.programmes.isEmpty() && entry.guide.logos.isEmpty()) return
+        // An empty guide is stored too: that a source has none is known after a restart, and not asked for at every start.
         lockFor(source.id).withLock {
             withContext(dispatcher) {
                 val started = TimeSource.Monotonic.markNow()
-                val target = guideFileFor(source.id)
-                val temp = Path(cacheDir(), "${safeId(source.id)}.guide.${++writeSerial}.tmp")
+                val target = guideFileFor(source)
+                val temp = Path(cacheDir(), "${safeId(iptvCacheKey(source))}.guide.${++writeSerial}.tmp")
                 val secrets = IptvCacheSecrets.of(source)
                 var count = 0
                 try {
                     SystemFileSystem.createDirectories(cacheDir())
-                    SystemFileSystem.sink(temp).buffered().use { writer ->
+                    seal.sink(temp).use { writer ->
                         writer.writeString("$GUIDE_FORMAT_V1\t${entry.savedAtEpochMillis}\t${entry.from}\t${entry.to}\n")
                         for ((key, url) in entry.guide.logos) {
                             val line = "L\t${escape(key)}\t${escape(url)}\n"
@@ -259,6 +286,7 @@ class FileIptvCache(
                         }
                     }
                     moveAtomically(temp, target)
+                    deleteEarlierFiles(source.id)
                     Log.i(TAG) {
                         "IPTV cache ${source.name}: stored $count programmes in ${started.elapsedNow().inWholeMilliseconds} ms"
                     }
@@ -271,15 +299,29 @@ class FileIptvCache(
         }
     }
 
-    override suspend fun clear(sourceId: String) {
-        lockFor(sourceId).withLock {
+    override suspend fun clear(source: IptvSource) {
+        lockFor(source.id).withLock {
             withContext(dispatcher) {
-                deleteQuietly(channelsFileFor(sourceId))
-                deleteQuietly(guideFileFor(sourceId))
-                // Clean up any legacy combined .json file from earlier dev builds.
-                deleteQuietly(Path(cacheDir(), "${safeId(sourceId)}.json"))
+                deleteQuietly(channelsFileFor(source))
+                deleteQuietly(guideFileFor(source))
+                deleteEarlierFiles(source.id)
             }
         }
+    }
+
+    /** The files of up to 2.1.1 were not sealed: gone before the first look at the cache, and loaded once more. */
+    private fun deleteUnsealed() {
+        try {
+            if (!SystemFileSystem.exists(cacheDir())) return
+            for (file in SystemFileSystem.list(cacheDir())) if (!seal.isSealed(file)) deleteQuietly(file)
+        } catch (e: Exception) {
+            Log.w(TAG, e) { "IPTV cache: could not look for files that are not sealed" }
+        }
+    }
+
+    /** The files of up to 2.1.1, one set per source id whatever its settings, and of earlier dev builds. */
+    private fun deleteEarlierFiles(sourceId: String) {
+        for (suffix in listOf("channels.json", "guide.tsv", "json")) deleteQuietly(Path(cacheDir(), "${safeId(sourceId)}.$suffix"))
     }
 
     private fun moveAtomically(temp: Path, target: Path) {
@@ -301,9 +343,9 @@ class FileIptvCache(
 
     private fun cacheDir(): Path = Path(directory, CACHE_DIR_NAME)
 
-    internal fun channelsFileFor(sourceId: String): Path = Path(cacheDir(), "${safeId(sourceId)}.channels.json")
+    internal fun channelsFileFor(source: IptvSource): Path = Path(cacheDir(), "${safeId(iptvCacheKey(source))}.channels.json")
 
-    internal fun guideFileFor(sourceId: String): Path = Path(cacheDir(), "${safeId(sourceId)}.guide.tsv")
+    internal fun guideFileFor(source: IptvSource): Path = Path(cacheDir(), "${safeId(iptvCacheKey(source))}.guide.tsv")
 
     companion object {
         private const val TAG = "iptv.cache"

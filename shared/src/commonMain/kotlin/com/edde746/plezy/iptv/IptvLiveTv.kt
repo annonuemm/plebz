@@ -51,8 +51,10 @@ interface IptvFavoriteStore {
  * One IPTV source as Live TV: its playlist's channels, its guides' airings, favourites kept on this device, and a
  * channel's stream played as the playlist lists it. No recording, no time-shift, no What's On: those need a server.
  *
- * The playlist is held for [channelsFor], the guide for [guideFor] and for a window around now ([GUIDE_BEHIND] ..
- * [GUIDE_AHEAD]); a request outside the window it holds reads the guides again.
+ * The playlist is held for [channelsFor], the guide for [guideFor] (with a [diskCache] as long as the playlist) and for a
+ * window around now: [GUIDE_BEHIND] back, and ahead as long as it is held and a day more ([GUIDE_AHEAD] at least), so a
+ * week between two loads is a week of programmes. A request outside that window reads the guides again; so does a guide
+ * whose provider sent less than that, once it runs out ([HeldGuide.runsOut]).
  */
 class IptvLiveTvSupport(
     private val source: IptvSource,
@@ -86,8 +88,6 @@ class IptvLiveTvSupport(
         guideFor: Duration = 2.hours,
     ) : this(source, serverId, catalog, favorites, clock, { channelsFor }, guideFor)
 
-    private class Held<T>(val value: T, val at: Instant)
-
     /**
      * Plebz: the channels as stations, made once per playlist (and setting): their copies and the one with the deepest
      * archive, by the shown channel's key. A playlist of thousands took most of a second to fold, on every read.
@@ -106,6 +106,39 @@ class IptvLiveTvSupport(
     private class HeldGuide(val guide: IptvGuide, val from: Long, val to: Long, val at: Instant) {
         fun hasOverlap(start: Long, end: Long): Boolean =
             guide.programmes.values.any { list -> list.any { it.stop > start && it.start < end } }
+
+        /** Plebz: when each channel's programmes end, the earliest first. */
+        private val ends: List<Long> = guide.programmes.values.mapNotNull { it.lastOrNull()?.stop }.sorted()
+
+        /** Plebz: the provider sent nothing near the end of what was asked: asking for more finds nothing either. */
+        private val endsEarly: Boolean = ends.isEmpty() || ends.last() < to - GUIDE_GAP.inWholeSeconds
+
+        /** Plebz: how many programmes a day of this guide holds, over all channels; null without any. */
+        val perDay: Long? = ends.lastOrNull()?.let { last ->
+            val first = guide.programmes.values.minOf { it.first().start }
+            guide.programmes.values.sumOf { it.size.toLong() } * 86_400 / (last - first).coerceAtLeast(86_400)
+        }
+
+        fun covers(start: Long, end: Long, now: Instant): Boolean {
+            // A long list ("the next two days") moves on with the clock: it is covered when it was at the load. A short
+            // window (the guide's page, a game's kickoff) has to be there as asked.
+            val wanted = if (end - start > 1.days.inWholeSeconds) end - (now - at).inWholeSeconds.coerceAtLeast(0) else end
+            return from <= start && (to >= wanted || endsEarly)
+        }
+
+        /** Plebz: half of the channels have no programmes left soon: loaded before its time, but once a day at most. */
+        fun runsOut(now: Instant): Boolean {
+            if (ends.isEmpty()) return now - at >= GUIDE_EMPTY_RETRY
+            return now - at >= 1.days && ends[ends.size / 2] < (now + GUIDE_RUNS_OUT).epochSeconds
+        }
+
+        fun answers(start: Long, end: Long, now: Instant, ttl: Duration): Boolean =
+            now - at < ttl && !runsOut(now) && covers(start, end, now)
+    }
+
+    /** Plebz: the channels as loaded [at]; an empty answer counts only until the next try, never for days. */
+    private class HeldChannels(val value: List<IptvChannel>, val at: Instant) {
+        fun fresh(now: Instant, ttl: Duration): Boolean = now - at < if (value.isEmpty()) minOf(ttl, BACKGROUND_RETRY_PAUSE) else ttl
     }
 
     private val lock = Mutex()
@@ -116,12 +149,15 @@ class IptvLiveTvSupport(
     private var channelsRestored = false
     private var guideRestored = false
     private var generation = 0
-    private var channels: Held<List<IptvChannel>>? = null
+    private var channels: HeldChannels? = null
     private var cachedLogos: Map<String, String> = emptyMap()
     private var guide: HeldGuide? = null
     private var channelsRefreshing = false
     private var channelsRetryAt: Instant? = null
     private var guideRefreshing = false
+
+    /** Plebz: [HeldGuide.perDay] of the guide last held: what a longer window would cost ([windowToLoad]). */
+    private var programmesPerDay: Long? = null
     private var guideRetryAt: Instant? = null
     private val stationsLock = Mutex()
     private var heldStations: Stations? = null
@@ -263,6 +299,7 @@ class IptvLiveTvSupport(
             guideRestored = true
             channels = null
             cachedLogos = emptyMap()
+            programmesPerDay = guide?.perDay ?: programmesPerDay
             guide = null
             channelsRetryAt = null
             guideRetryAt = null
@@ -271,7 +308,7 @@ class IptvLiveTvSupport(
             heldStations = null
             listed = null
         }
-        diskCache?.clear(source.id)
+        diskCache?.clear(source)
     }
 
     /** Plebz: restores the compact channels + logo cache from [diskCache] once per session. */
@@ -287,7 +324,7 @@ class IptvLiveTvSupport(
                 channelsRestored = true
                 if (entry == null) return
                 if (entry.channels.isNotEmpty() && channels == null) {
-                    channels = Held(entry.channels, Instant.fromEpochMilliseconds(entry.savedAtEpochMillis))
+                    channels = HeldChannels(entry.channels, Instant.fromEpochMilliseconds(entry.savedAtEpochMillis))
                 }
                 if (entry.logos.isNotEmpty() && cachedLogos.isEmpty()) {
                     cachedLogos = entry.logos
@@ -325,12 +362,12 @@ class IptvLiveTvSupport(
         val ttl = channelsFor()
         val cached = lock.withLock {
             val held = channels ?: return@withLock null
-            if (now - held.at < ttl) return@withLock held.value to false
+            if (held.fresh(now, ttl)) return@withLock held.value to false
             if (held.value.isNotEmpty() && backgroundScope != null) return@withLock held.value to true
             null
         }
         if (cached != null) {
-            if (cached.second) refreshChannelsInBackground()
+            if (cached.second) refreshChannelsInBackground(ttl)
             return cached.first
         }
         return downloadChannels(ttl)
@@ -339,7 +376,7 @@ class IptvLiveTvSupport(
     private suspend fun downloadChannels(ttl: Duration): List<IptvChannel> = channelsDownloadLock.withLock {
         val now = clock.now()
         lock.withLock {
-            channels?.takeIf { now - it.at < ttl }?.value
+            channels?.takeIf { it.fresh(now, ttl) }?.value
         }?.let { return it }
 
         val gen = lock.withLock { generation }
@@ -352,7 +389,7 @@ class IptvLiveTvSupport(
                 return held
             }
             val savedAt = clock.now()
-            channels = Held(fetched, savedAt)
+            channels = HeldChannels(fetched, savedAt)
             channelsRetryAt = null
             channelsSnapshotLocked()
         }
@@ -360,12 +397,14 @@ class IptvLiveTvSupport(
         return fetched
     }
 
-    private fun refreshChannelsInBackground() {
+    private fun refreshChannelsInBackground(ttl: Duration) {
         val scope = backgroundScope ?: return
         scope.launch {
             val shouldStart = lock.withLock {
                 val now = clock.now()
                 if (channelsRefreshing) return@withLock false
+                // Loaded since this was asked for.
+                if (channels?.fresh(now, ttl) == true) return@withLock false
                 val retryAt = channelsRetryAt
                 if (retryAt != null && now < retryAt) return@withLock false
                 channelsRefreshing = true
@@ -377,9 +416,14 @@ class IptvLiveTvSupport(
                 val gen = lock.withLock { generation }
                 val fetched = channelsDownloadLock.withLock { catalog.channels(source) }
                 val entry = lock.withLock {
-                    if (generation != gen || fetched.isEmpty()) return@withLock null
+                    if (generation != gen) return@withLock null
+                    if (fetched.isEmpty()) {
+                        // As a failure: the channels held stay, and the provider is not asked again on every look.
+                        channelsRetryAt = clock.now() + BACKGROUND_RETRY_PAUSE
+                        return@withLock null
+                    }
                     val changed = channels?.value != fetched
-                    channels = Held(fetched, clock.now())
+                    channels = HeldChannels(fetched, clock.now())
                     channelsRetryAt = null
                     replaced = changed
                     channelsSnapshotLocked()
@@ -448,32 +492,49 @@ class IptvLiveTvSupport(
 
     private suspend fun guideCovering(start: Long, end: Long): IptvGuide {
         val list = playlist()
+        if (list.isEmpty()) return IptvGuide()
         ensureGuideRestored()
         val now = clock.now()
         val guideTtl = if (diskCache != null) maxOf(guideFor, channelsFor()) else guideFor
         val cached = lock.withLock {
             val held = guide ?: return@withLock null
-            if (now - held.at < guideTtl && held.from <= start && held.to >= end) return@withLock held.guide to false
-            if (backgroundScope != null && held.hasOverlap(start, end)) return@withLock held.guide to true
+            if (held.answers(start, end, now, guideTtl)) return@withLock held.guide to false
+            if (backgroundScope != null && (held.covers(start, end, now) || held.hasOverlap(start, end))) return@withLock held.guide to true
             null
         }
         if (cached != null) {
-            if (cached.second) refreshGuideInBackground(list, start, end)
+            if (cached.second) refreshGuideInBackground(list, start, end, guideTtl)
             return cached.first
         }
         return downloadGuide(list, start, end, guideTtl)
+    }
+
+    /**
+     * Plebz: the window to load for a request of [start]..[end]: around now for as long as the guide is held, wide enough for
+     * the request (with a day to spare past the usual end, so paging on doesn't load at every step). A guide still in its
+     * time keeps what it was widened to: a game last week and one next week don't take turns loading. Past [GUIDE_AHEAD] it
+     * reaches only as far as [GUIDE_MAX_PROGRAMMES] allow: a week of a playlist of thousands would not fit into a box's
+     * memory; such a guide is loaded again when it runs out ([HeldGuide.runsOut]).
+     */
+    private fun windowToLoad(held: HeldGuide?, start: Long, end: Long, now: Instant, ttl: Duration): Pair<Long, Long> {
+        val perDay = held?.perDay ?: programmesPerDay
+        val affordable = perDay?.takeIf { it > 0 }?.let { (GUIDE_MAX_PROGRAMMES * 24 / it).hours } ?: Duration.INFINITE
+        val ahead = (now + maxOf(GUIDE_AHEAD, minOf(ttl + 1.days, affordable))).epochSeconds
+        val from = minOf(start, (now - GUIDE_BEHIND).epochSeconds)
+        val to = if (end > ahead) end + 1.days.inWholeSeconds else ahead
+        if (held == null || now - held.at >= ttl) return from to to
+        return minOf(from, held.from) to maxOf(to, held.to)
     }
 
     private suspend fun downloadGuide(list: List<IptvChannel>, start: Long, end: Long, guideTtl: Duration): IptvGuide =
         guideDownloadLock.withLock {
             val now = clock.now()
             lock.withLock {
-                guide?.takeIf { now - it.at < guideTtl && it.from <= start && it.to >= end }?.guide
+                guide?.takeIf { it.answers(start, end, now, guideTtl) }?.guide
             }?.let { return it }
 
-            val gen = lock.withLock { generation }
-            val from = minOf(start, now.epochSeconds - GUIDE_BEHIND.inWholeSeconds)
-            val to = maxOf(end, now.epochSeconds + GUIDE_AHEAD.inWholeSeconds)
+            val (gen, held) = lock.withLock { generation to guide }
+            val (from, to) = windowToLoad(held, start, end, now, guideTtl)
             val fetched = catalog.guide(source, list, from, to)
             val (guideEntry, channelsEntry) = lock.withLock {
                 if (generation != gen) return fetched
@@ -490,12 +551,14 @@ class IptvLiveTvSupport(
             return fetched
         }
 
-    private fun refreshGuideInBackground(list: List<IptvChannel>, start: Long, end: Long) {
+    private fun refreshGuideInBackground(list: List<IptvChannel>, start: Long, end: Long, guideTtl: Duration) {
         val scope = backgroundScope ?: return
         scope.launch {
             val shouldStart = lock.withLock {
                 val now = clock.now()
                 if (guideRefreshing) return@withLock false
+                // Loaded since this was asked for.
+                if (guide?.answers(start, end, now, guideTtl) == true) return@withLock false
                 val retryAt = guideRetryAt
                 if (retryAt != null && now < retryAt) return@withLock false
                 guideRefreshing = true
@@ -504,10 +567,8 @@ class IptvLiveTvSupport(
             if (!shouldStart) return@launch
             var updated = false
             try {
-                val gen = lock.withLock { generation }
-                val now = clock.now()
-                val from = minOf(start, now.epochSeconds - GUIDE_BEHIND.inWholeSeconds)
-                val to = maxOf(end, now.epochSeconds + GUIDE_AHEAD.inWholeSeconds)
+                val (gen, held) = lock.withLock { generation to guide }
+                val (from, to) = windowToLoad(held, start, end, clock.now(), guideTtl)
                 val fetched = guideDownloadLock.withLock { catalog.guide(source, list, from, to) }
                 val (guideEntry, channelsEntry) = lock.withLock {
                     if (generation != gen) return@withLock null to null
@@ -520,7 +581,7 @@ class IptvLiveTvSupport(
                     val logosChanged = fetched.logos.isNotEmpty() && fetched.logos != cachedLogos
                     if (fetched.logos.isNotEmpty()) cachedLogos = fetched.logos
                     guideRetryAt = null
-                    updated = true
+                    updated = fetched.programmes.isNotEmpty() || fetched.logos.isNotEmpty()
                     IptvCachedGuide(savedAt.toEpochMilliseconds(), from, to, fetched) to
                         if (logosChanged) channelsSnapshotLocked() else null
                 }
@@ -605,6 +666,18 @@ class IptvLiveTvSupport(
         private const val TAG = "iptv"
         val GUIDE_BEHIND: Duration = 3.hours
         val GUIDE_AHEAD: Duration = 2.days
+
+        /** Plebz: how many programmes a window longer than [GUIDE_AHEAD] may hold: some 120 MB, thrice that while it is replaced. */
+        internal const val GUIDE_MAX_PROGRAMMES = 200_000L
+
+        /** Plebz: programmes ending this much before the window's end mean the provider has no more. */
+        private val GUIDE_GAP: Duration = 6.hours
+
+        /** Plebz: how long before its programmes run out a guide is loaded again. */
+        private val GUIDE_RUNS_OUT: Duration = 12.hours
+
+        /** Plebz: how often a source that sent no programmes at all is asked for them. */
+        private val GUIDE_EMPTY_RETRY: Duration = 6.hours
         val BACKGROUND_RETRY_PAUSE: Duration = 15.minutes
         private const val ARCHIVE_FALLBACK_SECONDS = 2 * 60 * 60L
         private const val ARCHIVE_MAX_SECONDS = 6 * 60 * 60L

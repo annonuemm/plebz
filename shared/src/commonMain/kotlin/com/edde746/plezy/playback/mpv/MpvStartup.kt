@@ -25,7 +25,7 @@ object MpvStartup {
      */
     fun liveUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false): MpvUserConfig {
         val text = buildString {
-            if (tv) append(TV_PCM_OUTPUT).append('\n')
+            if (tv) append(TV_PCM_OUTPUT).append('\n').append(TV_SUBTITLE_SIZE).append('\n')
             if (dolbyDigital) append(DOLBY_DIGITAL_FILTER).append('\n')
             // Plebz: a live stream is studied 1.5 s at most before it plays (Plebz 2.x, 719): FFmpeg otherwise reads a
             // transport stream up to 7 s for streams it announces but that send little (raw playlist channels).
@@ -47,7 +47,7 @@ object MpvStartup {
      */
     fun vodUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false): MpvUserConfig {
         val text = buildString {
-            if (tv) append(TV_PCM_OUTPUT).append('\n')
+            if (tv) append(TV_PCM_OUTPUT).append('\n').append(TV_SUBTITLE_SIZE).append('\n')
             if (dolbyDigital) append(DOLBY_DIGITAL_FILTER).append('\n')
             append("network-timeout=").append(VOD_NETWORK_TIMEOUT_SECONDS).append('\n')
             if (settings.mpvConfigText.isNotEmpty()) append(settings.mpvConfigText)
@@ -70,6 +70,13 @@ object MpvStartup {
      * line in the user's mpv.conf follows and wins.
      */
     const val TV_PCM_OUTPUT = "audiotrack-pcm-float=no"
+
+    /**
+     * Plebz: on a TV text subtitles are sized by the screen, so the size set is the same in every film (as in Plebz 1.x).
+     * The library sizes them by the picture, for upright phones, which drew them a quarter smaller in a 2.39:1 film than in
+     * a 16:9 one. A `sub-scale-with-window` line in the user's mpv.conf follows and wins.
+     */
+    const val TV_SUBTITLE_SIZE = "sub-scale-with-window=yes"
 
     /** Plebz: how long a film or series stream may hang before FFmpeg reconnects ([vodUserConfig]). */
     const val VOD_NETWORK_TIMEOUT_SECONDS = 15

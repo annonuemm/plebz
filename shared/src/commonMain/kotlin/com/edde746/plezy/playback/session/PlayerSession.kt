@@ -87,6 +87,9 @@ interface PlayerSession {
     /** Plebz: Switch a merged live channel to stream copy [index] of `0 until SessionInfo.liveVariantCount`. */
     fun selectLiveVariant(index: Int) {}
 
+    /** Plebz: the player's channel strip opens: what it says is on now has to be what is on now ([SessionInfo.liveChannels]). */
+    fun refreshLiveStrip() {}
+
     /** Plebz: tunes channel [index] of `SessionInfo.liveChannels` (the player's channel strip). */
     fun tuneLiveChannel(index: Int) {}
 

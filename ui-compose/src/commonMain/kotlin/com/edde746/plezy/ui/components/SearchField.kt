@@ -55,6 +55,7 @@ import com.edde746.plezy.ui.focus.rememberKeyboardOnSelect
 import dev.edde746.focus.remoteLeavesField
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.navigation.LocalKeyboardHeight
+import com.edde746.plezy.ui.navigation.LocalPlebzPlaces
 import com.edde746.plezy.ui.navigation.LocalSideNavigation
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
@@ -75,7 +76,8 @@ import com.edde746.plezy.ui.theme.PlezyColors
  * decoration (Select raising the TV keyboard, Android's own D-pad handling of text fields), so a remote couldn't press
  * it there; the arrow toward it at the text's end reaches it, the opposite arrow goes back. Down leaves the field for
  * what is under it. On an Android TV the keyboard waits for Select; a desktop in TV mode types into it once it has
- * focus. Back while it has focus (the keyboard down) empties it; empty, beside a rail, Back moves to the rail. Harness
+ * focus. Back while it has focus (the keyboard down) empties it; empty, beside a rail, Back moves to the rail (Plebz: to its hidden
+ * island through the navigation's own Back). Harness
  * names: [probe], [clearProbe].
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalComposeUiApi::class)
@@ -109,7 +111,11 @@ internal fun SearchField(
     val keyboard = rememberKeyboardOnSelect()
     val dimens = LocalPlezyDimens.current
     val focusManager = LocalFocusManager.current
-    val rail = LocalSideNavigation.current != null
+    // Plebz: beside a rail that shows. The TV arrangement's island is shut and off the screen: focus moved onto it came
+    // straight back as a stray one, so Back did nothing. The empty field leaves Back to the navigation there, which opens
+    // the island from a root and closes a page over one.
+    val places = LocalPlebzPlaces.current
+    val rail = LocalSideNavigation.current != null && places == null
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dense = LocalKeyboardHeight.current() > 0 && LocalWindowSize.current.value.height < DENSE_BELOW
     val towardsRail = if (rtl) FocusDirection.Right else FocusDirection.Left
@@ -149,7 +155,18 @@ internal fun SearchField(
                             Key.DirectionRight, Key.DirectionLeft -> {
                                 val towardClear = if (rtl) Key.DirectionLeft else Key.DirectionRight
                                 val atEnd = field.selection.collapsed && field.selection.end == field.text.length
-                                if (event.key == towardClear && field.text.isNotEmpty() && atEnd) clearFocus.requestFocus() else false
+                                val atStart = field.selection.collapsed && field.selection.end == 0
+                                // Plebz: the other way lies the hidden island. Android's field keeps the arrow to itself
+                                // there; with the keyboard down there is no cursor to move, so it leaves at once.
+                                val openIsland = places?.openNavigation
+                                when {
+                                    event.key == towardClear -> field.text.isNotEmpty() && atEnd && clearFocus.requestFocus()
+                                    openIsland != null && (keyboard.readOnly || atStart) -> {
+                                        openIsland()
+                                        true
+                                    }
+                                    else -> false
+                                }
                             }
                             else -> false
                         }

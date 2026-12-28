@@ -26,6 +26,8 @@ class LiveTvRefreshGate(
     private val onTick: suspend () -> Unit,
     private val onPaused: () -> Unit = {},
     private val onResumed: (LiveTvRefreshResumeReason) -> Unit = {},
+    // Plebz: the time to the next tick, asked before each: the guide's clock turns with the minute.
+    private val untilTick: () -> Duration = { interval },
 ) {
     private val scope = parentScope.childScope()
     private var selected = false
@@ -68,7 +70,7 @@ class LiveTvRefreshGate(
         if (!isOpen) return
         ticker = scope.launch {
             while (true) {
-                delay(interval)
+                delay(untilTick())
                 onTick()
             }
         }

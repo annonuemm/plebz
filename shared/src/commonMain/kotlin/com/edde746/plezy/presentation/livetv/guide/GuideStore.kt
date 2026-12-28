@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.math.round
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -104,6 +105,12 @@ class GuideStore(
     private var opensAtNow = true
     private var hiddenSince: Long? = null
 
+    /** Plebz: when the guide last looked at the clock ([followNow]). */
+    private var checkedAt = nowSeconds()
+
+    /** Plebz: when the viewer last did something in the guide: a key, or the view moved ([followPlayer]). */
+    private var touchedAt = nowSeconds()
+
     // The part of the window the UI shows ([setView]), in points from its start; null until the UI says what it shows
     // of the window loaded last.
     private var viewStart: Double? = null
@@ -143,6 +150,7 @@ class GuideStore(
         onTick = { tick() },
         onPaused = { hiddenSince = hiddenSince ?: nowSeconds() },
         onResumed = { resumed() },
+        untilTick = { (60_000 - now().toEpochMilliseconds().mod(60_000L)).milliseconds },
     )
 
     init {
@@ -186,6 +194,7 @@ class GuideStore(
      */
     fun setView(start: Double, width: Double) {
         if (start == viewStart && width == viewWidth) return
+        touchedAt = nowSeconds()
         val before = labels(nowSeconds())
         viewStart = start
         viewWidth = width
@@ -236,9 +245,15 @@ class GuideStore(
 
     override fun followPlayer(channel: LiveTvChannel) {
         val index = channelIndex(channel) ?: return
+        val now = nowSeconds()
+        // After long watching the guide is back at now, wherever it was left; not on an airing over by then: that one
+        // was played from the archive.
+        val watchedLong = now - touchedAt >= REALIGN_AFTER_SECONDS && focus.program?.endsAt?.let { it <= touchedAt } != true
+        val toNow = watchedLong && !isLoading
+        val inWindow = opensAtNow && guideWindowContains(windowStart, now) && GuideLayout.GRID_WIDTH - guideOffsetAt(now, windowStart) >= viewWidth
         val airing = if (focus.column == GuideColumn.PROGRAM) {
             // The airing the cursor is on, when it is this row's; else what the row has on now.
-            focus.program?.takeIf { focus.channelIndex == index } ?: guideCurrentProgram(programsOf(index), nowSeconds())
+            focus.program?.takeIf { focus.channelIndex == index && !toNow } ?: guideCurrentProgram(programsOf(index), now)
         } else {
             null
         }
@@ -249,8 +264,11 @@ class GuideStore(
             program = airing,
         )
         pendingFocus = false
-        requestScroll(index, null)
+        if (toNow) invalidateRows()
+        requestScroll(index, if (toNow && inWindow) GuideHorizontalScroll.ToNow(guideOffsetAt(now, windowStart)) else null)
         publish()
+        // Another day or time, or too little left of the window.
+        if (toNow && !inWindow) jumpToNow()
     }
 
     /** Outside the window, the window moves to start one slot before the half hour [program] begins in, and loads first. */
@@ -405,6 +423,7 @@ class GuideStore(
     }
 
     private fun onKey(key: InputKey, phase: KeyPhase): Boolean {
+        touchedAt = nowSeconds()
         if (key == InputKey.SELECT && suppressSelectUntilUp) {
             if (phase == KeyPhase.UP) {
                 suppressSelectUntilUp = false
@@ -414,7 +433,11 @@ class GuideStore(
         }
         if (key == InputKey.BACK || key == InputKey.ESCAPE) {
             if (phase == KeyPhase.UP) {
-                if (focus.zone == GuideZone.GRID) {
+                if (focus.zone == GuideZone.GRID && focus.column == GuideColumn.PROGRAM) {
+                    // Plebz: from an airing to its row's channel first (the user's call, 2026-12-28).
+                    focus = focus.copy(column = GuideColumn.CHANNEL, program = null, anchorTime = null)
+                    publish()
+                } else if (focus.zone == GuideZone.GRID) {
                     focus = focus.copy(zone = GuideZone.TIME_NAV, timeNavItem = GuideTimeNavItem.DAY)
                     publish()
                 } else {
@@ -699,7 +722,36 @@ class GuideStore(
             return
         }
         invalidateRows()
+        if (followNow()) return
         publish()
+    }
+
+    /**
+     * Plebz: the guide keeps to the time of day while nobody moves it, above all under the full-screen player, where it
+     * stays laid out for hours: a cursor on what was on air goes on to what is on now, and every half hour the view goes
+     * on with the now line it shows. A viewer looking elsewhere (an airing later or over, another day, a menu) is left
+     * alone. Whether the window itself moved on (it loads and publishes), as too little of what is ahead was left in it.
+     */
+    private fun followNow(): Boolean {
+        val before = checkedAt
+        val now = nowSeconds()
+        checkedAt = now
+        if (isLoading || !opensAtNow || menu != null || channelMenu != null) return false
+        val focused = focus.program?.takeIf { focus.zone == GuideZone.GRID && focus.column == GuideColumn.PROGRAM }
+        if (focused != null && !focused.isAiringAt(before)) return false
+        if (focused != null && !focused.isAiringAt(now)) {
+            val current = guideCurrentProgram(programsOf(focus.channelIndex), now)
+            focus = focus.copy(column = if (current != null) GuideColumn.PROGRAM else GuideColumn.CHANNEL, program = current, anchorTime = null)
+        }
+        // Until the UI says how much it shows there is nothing to keep in view.
+        if (viewWidth <= 0.0 || !showsNow(before) || !guideWindowContains(windowStart, now)) return false
+        if ((now - windowStart) / GuideLayout.SLOT_SECONDS == (before - windowStart) / GuideLayout.SLOT_SECONDS) return false
+        if (GuideLayout.GRID_WIDTH - guideOffsetAt(now, windowStart) < viewWidth) {
+            jumpToNow()
+            return true
+        }
+        scrollToNow()
+        return false
     }
 
     /** Back on screen: the recordings again; a stale now-anchored window to now, else after a long absence the view. */
@@ -714,8 +766,13 @@ class GuideStore(
         if (nowWasInWindow && !nowInWindow) {
             jumpToNow()
         } else if (nowInWindow && hidden != null && nowSeconds - hidden >= REALIGN_AFTER_SECONDS) {
+            // Plebz: the cursor too.
+            if (followNow()) return
             scrollToNow()
             publish()
+        } else {
+            invalidateRows()
+            if (!followNow()) publish()
         }
     }
 

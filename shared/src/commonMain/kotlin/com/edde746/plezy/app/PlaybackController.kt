@@ -383,7 +383,10 @@ internal class PlaybackController(
     fun play(request: PlayRequest, access: MediaBackend? = null, preview: Boolean = false, stage: Boolean = false) {
         if (closed) return
         val identity = playIdentity(request, access)
-        if (identity == openingIdentity || access == null && identity == mutableActive.value?.let(::activeIdentity)) {
+        // Plebz: a programme picked from the archive starts there, also on the channel already playing: shown as "already
+        // playing", the guide's preview brought its live picture instead (2.2.0 and before).
+        val fromArchive = (request as? PlayRequest.Live)?.launch?.startAtEpoch != null
+        if (identity == openingIdentity || access == null && !fromArchive && identity == mutableActive.value?.let(::activeIdentity)) {
             // Plebz: the guide's preview asked again plays on as it is; a play of it shows the player over it. The
             // trailer stage's plays on as well (it stops first to start a trailer again).
             if (preview || stage) return
@@ -903,11 +906,21 @@ internal class PlaybackController(
     private fun identity(request: PlayRequest): Any = when (request) {
         is PlayRequest.Item -> ItemIdentity(request.globalKey, request.mediaIndex, request.mediaSourceId, request.qualityPreset, request.offline)
         is PlayRequest.Url -> request.url
-        is PlayRequest.Live -> request.launch.channel.scopeKey
+        // Plebz: and the moment in the archive it starts at (IPTV catch-up); null live.
+        is PlayRequest.Live -> LiveIdentity(request.launch.channel.scopeKey, request.launch.startAtEpoch)
     }
 
     /** The launch [active] plays now: its request, moved on by the in-place reloads that opened ([PlaybackSession.launched]). */
-    private fun activeIdentity(active: ActivePlayback): Any = identity((active.session as? PlaybackSession)?.launched ?: active.request)
+    private fun activeIdentity(active: ActivePlayback): Any {
+        // Plebz: a live playback is the channel it was zapped to, not the one it opened with.
+        val launched = (active.request as? PlayRequest.Live)?.launch?.channel?.scopeKey
+        val viewed = (active.session as? LivePlayerSession)?.viewed?.scopeKey
+        if (viewed != null && viewed != launched) return LiveIdentity(viewed, null)
+        return identity((active.session as? PlaybackSession)?.launched ?: active.request)
+    }
+
+    /** Plebz: what makes two live plays the same: the channel, and where in its archive they start. */
+    private data class LiveIdentity(val channel: String, val startAtEpoch: Long?)
 
     /** A `player.lifecycle` breadcrumb: what the crash report's trail says the player did. */
     private fun lifecycle(message: String, vararg data: Pair<String, Any>) {

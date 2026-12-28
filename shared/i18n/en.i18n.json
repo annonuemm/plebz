@@ -2988,6 +2988,7 @@
     "liveStreamCopyNumber": "Copy ${index} of ${total}",
     "liveChannelUnavailable": "The channel is not available right now. Press play to try again.",
     "liveChannelTryingAgain": "The channel has a problem right now. Still trying …",
+    "archiveUnavailable": "The channel’s archive doesn’t answer right now. Continuing live.",
     "liveStreamCopyShort": "Copy ${index}/${total}",
     "refreshInterval": "Auto refresh",
     "refreshIntervalDaily": "Daily",

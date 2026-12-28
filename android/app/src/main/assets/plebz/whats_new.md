@@ -13,6 +13,20 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.2.1 (Build 1021)
+
+### Live-TV über IPTV
+- Vergangene Sendungen aus dem Archiv deines Anbieters starten jetzt richtig. Bisher lief stattdessen manchmal das Livebild.
+- Im Programmführer bleiben die vergangenen Tage stehen, soweit dein Anbieter sie im Archiv hat.
+- Ist eine Sendung aus dem Archiv zu Ende, geht es mit der nächsten weiter. Liefert das Archiv nichts, sagt Plebz es dir und zeigt das Livebild.
+
+### Programmführer
+- Nach langem Schauen steht er wieder bei der aktuellen Uhrzeit. Auch die Senderleiste im Player zeigt, was gerade läuft.
+- Mit Zurück springst du von einer Sendung zuerst auf den Sender in derselben Reihe.
+
+### Behoben
+- Am Fernseher kommst du mit Zurück und mit Links wieder aus der Suche ins Menü.
+
 ## 2.2.0 (Build 1018)
 
 ### Intro und Abspann überspringen

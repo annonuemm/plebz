@@ -52,7 +52,7 @@ interface IptvFavoriteStore {
  * channel's stream played as the playlist lists it. No recording, no time-shift, no What's On: those need a server.
  *
  * The playlist is held for [channelsFor], the guide for [guideFor] (with a [diskCache] as long as the playlist) and for a
- * window around now: [GUIDE_BEHIND] back, and ahead as long as it is held and a day more ([GUIDE_AHEAD] at least), so a
+ * window around now: [GUIDE_BEHIND] back (as far as the archive reaches, [guideBehind]), and ahead as long as it is held and a day more ([GUIDE_AHEAD] at least), so a
  * week between two loads is a week of programmes. A request outside that window reads the guides again; so does a guide
  * whose provider sent less than that, once it runs out ([HeldGuide.runsOut]).
  */
@@ -333,14 +333,23 @@ class IptvLiveTvSupport(
         }
     }
 
-    /** Plebz: streams the persisted guide TSV from [diskCache] once per session, skipping past programmes. */
-    private suspend fun ensureGuideRestored() {
+    /**
+     * Plebz: how far back the guide is held: an archive is picked from by its programmes, so as far as the deepest one of
+     * [list]'s channels reaches (and a day, as the guide's days begin at midnight), else [GUIDE_BEHIND].
+     */
+    private fun guideBehind(list: List<IptvChannel>): Duration {
+        val days = list.maxOfOrNull { archiveDays(it) ?: 0 } ?: 0
+        return if (days <= 0) GUIDE_BEHIND else (minOf(days, GUIDE_ARCHIVE_DAYS) + 1).days
+    }
+
+    /** Plebz: streams the persisted guide TSV from [diskCache] once per session, skipping what is over ([guideBehind]). */
+    private suspend fun ensureGuideRestored(list: List<IptvChannel>) {
         val cache = diskCache ?: return
         if (lock.withLock { guideRestored }) return
         guideRestoreLock.withLock {
             if (lock.withLock { guideRestored }) return
             val gen = lock.withLock { generation }
-            val minStop = clock.now().epochSeconds - GUIDE_BEHIND.inWholeSeconds
+            val minStop = clock.now().epochSeconds - guideBehind(list).inWholeSeconds
             val entry = cache.readGuide(source, minStopEpochSeconds = minStop)
             lock.withLock {
                 if (generation != gen) return
@@ -493,7 +502,7 @@ class IptvLiveTvSupport(
     private suspend fun guideCovering(start: Long, end: Long): IptvGuide {
         val list = playlist()
         if (list.isEmpty()) return IptvGuide()
-        ensureGuideRestored()
+        ensureGuideRestored(list)
         val now = clock.now()
         val guideTtl = if (diskCache != null) maxOf(guideFor, channelsFor()) else guideFor
         val cached = lock.withLock {
@@ -514,13 +523,17 @@ class IptvLiveTvSupport(
      * the request (with a day to spare past the usual end, so paging on doesn't load at every step). A guide still in its
      * time keeps what it was widened to: a game last week and one next week don't take turns loading. Past [GUIDE_AHEAD] it
      * reaches only as far as [GUIDE_MAX_PROGRAMMES] allow: a week of a playlist of thousands would not fit into a box's
-     * memory; such a guide is loaded again when it runs out ([HeldGuide.runsOut]).
+     * memory; such a guide is loaded again when it runs out ([HeldGuide.runsOut]). Back it reaches over the archive
+     * ([guideBehind]) with what those leave.
      */
-    private fun windowToLoad(held: HeldGuide?, start: Long, end: Long, now: Instant, ttl: Duration): Pair<Long, Long> {
+    private fun windowToLoad(list: List<IptvChannel>, held: HeldGuide?, start: Long, end: Long, now: Instant, ttl: Duration): Pair<Long, Long> {
         val perDay = held?.perDay ?: programmesPerDay
         val affordable = perDay?.takeIf { it > 0 }?.let { (GUIDE_MAX_PROGRAMMES * 24 / it).hours } ?: Duration.INFINITE
         val ahead = (now + maxOf(GUIDE_AHEAD, minOf(ttl + 1.days, affordable))).epochSeconds
-        val from = minOf(start, (now - GUIDE_BEHIND).epochSeconds)
+        val expected = (perDay ?: (list.size * GUIDE_TYPICAL_PER_DAY)).coerceAtLeast(1)
+        val left = (GUIDE_MAX_PROGRAMMES * 24 / expected).hours - (Instant.fromEpochSeconds(ahead) - now)
+        val behind = guideBehind(list).coerceAtMost(maxOf(GUIDE_BEHIND, left))
+        val from = minOf(start, (now - behind).epochSeconds)
         val to = if (end > ahead) end + 1.days.inWholeSeconds else ahead
         if (held == null || now - held.at >= ttl) return from to to
         return minOf(from, held.from) to maxOf(to, held.to)
@@ -534,7 +547,7 @@ class IptvLiveTvSupport(
             }?.let { return it }
 
             val (gen, held) = lock.withLock { generation to guide }
-            val (from, to) = windowToLoad(held, start, end, now, guideTtl)
+            val (from, to) = windowToLoad(list, held, start, end, now, guideTtl)
             val fetched = catalog.guide(source, list, from, to)
             val (guideEntry, channelsEntry) = lock.withLock {
                 if (generation != gen) return fetched
@@ -568,7 +581,7 @@ class IptvLiveTvSupport(
             var updated = false
             try {
                 val (gen, held) = lock.withLock { generation to guide }
-                val (from, to) = windowToLoad(held, start, end, clock.now(), guideTtl)
+                val (from, to) = windowToLoad(list, held, start, end, clock.now(), guideTtl)
                 val fetched = guideDownloadLock.withLock { catalog.guide(source, list, from, to) }
                 val (guideEntry, channelsEntry) = lock.withLock {
                     if (generation != gen) return@withLock null to null
@@ -669,6 +682,12 @@ class IptvLiveTvSupport(
 
         /** Plebz: how many programmes a window longer than [GUIDE_AHEAD] may hold: some 120 MB, thrice that while it is replaced. */
         internal const val GUIDE_MAX_PROGRAMMES = 200_000L
+
+        /** Plebz: how many past days the guide offers at most (its day picker's), however deep the archive. */
+        private const val GUIDE_ARCHIVE_DAYS = 8
+
+        /** Plebz: programmes a channel has a day, until a guide told; many channels of a playlist have none. */
+        private const val GUIDE_TYPICAL_PER_DAY = 15L
 
         /** Plebz: programmes ending this much before the window's end mean the provider has no more. */
         private val GUIDE_GAP: Duration = 6.hours

@@ -236,6 +236,9 @@ class LivePlayerSession(
     private var heldEpoch: Long? = null
     private var reopening = false
 
+    /** Plebz: the load that plays an IPTV channel's archive (catch-up); 0 while none does. */
+    private var archiveLoadId = 0L
+
     /** Plebz: over since the app was left (Jellyfin, Emby): there is no stream to show in the guide's preview either. */
     internal var endedAway = false
         private set
@@ -439,12 +442,14 @@ class LivePlayerSession(
         )
         if (targetEpoch == null) {
             val id = load(request)
+            if (timeShifted) markArchive(watchSession, id)
             if (enablePlaybackGuards && !timeShifted && !away) armPlaybackGuards(watchSession, id, guardLead)
             return true
         }
         val generation = live.beginClockOpen(targetEpoch)
         val result = live.clockOpenResult(generation)
         val id = load(request)
+        if (timeShifted) markArchive(watchSession, id)
         live.bindClockOpen(generation, id)
         if (enablePlaybackGuards && !timeShifted && !away) armPlaybackGuards(watchSession, id, guardLead)
         // Plebz: in the background the stream was let go of again ([load]): no first frame comes.
@@ -456,9 +461,14 @@ class LivePlayerSession(
         }
     }
 
+    private fun markArchive(session: LiveTvPlaybackSession?, id: Long) {
+        if (session is com.edde746.plezy.iptv.IptvPlaybackSession) archiveLoadId = id
+    }
+
     private fun load(request: LoadRequest): Long {
         val id = engine.load(request)
         loadId = id
+        archiveLoadId = 0L
         // Plebz: a stream refused before its first state must not count as the last one's picture breaking off.
         playbackRestarts = 0
         copyRounds.opened()
@@ -501,6 +511,40 @@ class LivePlayerSession(
             live.retryFailed = false
         }
         playbackRestarts = if (state.loadId == loadId) state.playbackRestarts else 0
+        // Plebz: the archive's programme played out: on with what came after it.
+        if (state.eof && state.loaded && state.loadId == archiveLoadId && endedLoadId != state.loadId) {
+            endedLoadId = state.loadId
+            goOnInArchive("ended", state.positionSeconds)
+        }
+    }
+
+    /** Plebz: the archive's load whose end was seen. */
+    private var endedLoadId = 0L
+
+    /**
+     * Plebz: an archive's stream is over ([reason]) after [played] seconds: it holds one programme, or broke off. The
+     * archive goes on from there; at the live edge, or when it played nothing (refused, empty), the same copy plays live,
+     * and in the latter case the player says so, or it would look like the pick was ignored.
+     */
+    private fun goOnInArchive(reason: String, played: Double) {
+        val load = loadId
+        val reached = rawPositionEpoch()
+        whenIdle(load) {
+            val buffer = live.captureBuffer
+            val target = reached.coerceAtLeast(buffer?.seekableStartEpoch ?: reached)
+            when {
+                buffer == null || played < ARCHIVE_PLAYED_SECONDS -> {
+                    Log.w(TAG) { "the archive's stream $reason without playing: back to live" }
+                    notice(T.iptv.archiveUnavailable)
+                    reopenCurrentCopy("archive $reason", budgetTaken = true)
+                }
+                edgeEpoch(buffer) - target <= ARCHIVE_EDGE_SECONDS -> reopenCurrentCopy("archive $reason near the live edge", budgetTaken = true)
+                else -> {
+                    Log.i(TAG) { "the archive's stream $reason after ${played.toLong()} s: on from there" }
+                    scope.launch { runLiveSeek(target) }
+                }
+            }
+        }
     }
 
     // Heartbeats
@@ -802,6 +846,7 @@ class LivePlayerSession(
         val channels = zapChannels
         val servers = servers()
         val logos = HashMap<String, String?>()
+        val at = clock.now().epochSeconds
         val strip = channels.map { channel ->
             val path = channel.thumb ?: channel.art
             val logo = when {
@@ -811,7 +856,9 @@ class LivePlayerSession(
                     liveTvServerFor(servers, channel)?.serverId?.let(client)?.thumbnailUrl(path)
                 }
             }
-            val (now, next) = stripAirings[channel.scopeKey] ?: (null to null)
+            // Read a while ago, what was on may be over: the next one is on then, until the guide is read again.
+            val (on, after) = stripAirings[channel.scopeKey] ?: (null to null)
+            val (now, next) = if (on.isOver(at) || on == null && after?.isAiringAt(at) == true) after?.takeIf { it.isAiringAt(at) } to null else on to after
             LiveStripChannel(channel.scopeKey, channel.displayName, channel.number, logo, LiveChannelStrip.program(now), LiveChannelStrip.program(next))
         }
         val groups = LiveChannelStrip.groups(launch.channels)
@@ -821,10 +868,13 @@ class LivePlayerSession(
     /**
      * Reads the guide for the strip from each server the channels are on (now to four hours on), at most every ten
      * minutes, after the picture is up; as Plebz 2.x's `_loadLiveSchedule`. A failed read leaves the strip without it.
+     * Sooner than that when something it says is on has ended since, a minute apart at least.
      */
     private fun refreshStripGuide() {
         val now = clock.now().epochSeconds
-        if (stripJob?.isActive == true || stripGuideAt?.let { now - it < STRIP_GUIDE_TTL } == true) return
+        if (stripJob?.isActive == true) return
+        val age = stripGuideAt?.let { now - it }
+        if (age != null && age < STRIP_GUIDE_TTL && (age < STRIP_GUIDE_MIN_AGE || stripAirings.values.none { (on, _) -> on.isOver(now) })) return
         stripJob = scope.launch {
             // Right after the launch the servers may not be known yet: an empty read is tried again shortly, a few times.
             repeat(STRIP_GUIDE_ATTEMPTS) { attempt ->
@@ -838,6 +888,15 @@ class LivePlayerSession(
                 return@launch
             }
         }
+    }
+
+    private fun LiveTvProgram?.isOver(now: Long): Boolean = this?.endsAt?.let { it <= now } == true
+
+    // Plebz: the strip was read as the channel was tuned to only: hours into a channel it still said what was on then.
+    override fun refreshLiveStrip() {
+        if (closed) return
+        publishStrip()
+        refreshStripGuide()
     }
 
     /** The guide from [now] on for the strip, from each server the channels are on; empty where none answered. */
@@ -917,6 +976,8 @@ class LivePlayerSession(
         val shown = error.withoutSecrets()
         Log.w(TAG) { "live stream error (${shown.kind}, HTTP ${shown.httpStatus}): ${shown.message}" }
         when {
+            // Plebz: the archive failed, not the channel: its live copies are none the worse for it.
+            loadId == archiveLoadId -> goOnInArchive("failed", if (playbackRestarts > 0) engineState.value.positionSeconds else 0.0)
             // Plebz: a merged channel goes on to its next copy, whatever the provider answered; a picture seen first
             // reopens (below).
             transition == null && hasCopies && playbackRestarts == 0 -> moveToNextCopy()
@@ -1420,6 +1481,7 @@ class LivePlayerSession(
     companion object {
         /** Plebz: how long the strip's guide stays fresh, and how far ahead it reads (seconds). */
         private const val STRIP_GUIDE_TTL = 600L
+        private const val STRIP_GUIDE_MIN_AGE = 60L
         private const val STRIP_GUIDE_ATTEMPTS = 6
         private val STRIP_GUIDE_RETRY = 10.seconds
         private const val STRIP_GUIDE_SPAN = 4 * 3600L
@@ -1431,6 +1493,12 @@ class LivePlayerSession(
 
         /** History beyond this, in seconds, asks whether to watch from the start. */
         private const val PROMPT_HISTORY_SECONDS = 60
+
+        /** Plebz: an archive's stream that ends before this played nothing worth going on from. */
+        private const val ARCHIVE_PLAYED_SECONDS = 20.0
+
+        /** Plebz: this close to now the archive's next stretch is hardly there yet: the live picture takes over. */
+        private const val ARCHIVE_EDGE_SECONDS = 90.0
 
         /** The highest rung of the retry ladder. */
         private const val MAX_FALLBACK_LEVEL = 2

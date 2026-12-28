@@ -2991,6 +2991,7 @@
     "liveStreamCopyNumber": "Kopie ${index} von ${total}",
     "liveChannelUnavailable": "Der Sender ist gerade nicht verfügbar. Drücke auf Wiedergabe, um es erneut zu versuchen.",
     "liveChannelTryingAgain": "Der Sender ist gerade gestört. Es wird weiter versucht …",
+    "archiveUnavailable": "Das Archiv des Senders antwortet gerade nicht. Es geht live weiter.",
     "liveStreamCopyShort": "Kopie ${index}/${total}",
     "refreshInterval": "Automatisch neu laden",
     "refreshIntervalDaily": "Täglich",

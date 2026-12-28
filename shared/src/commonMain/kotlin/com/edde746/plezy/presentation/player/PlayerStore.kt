@@ -1003,7 +1003,7 @@ class PlayerStore(
             val strips = info.liveChannels.isNotEmpty()
             when (key) {
                 InputKey.UP, InputKey.DOWN -> if (!event.repeat) zap(up = key == InputKey.UP)
-                InputKey.LEFT -> if (!event.repeat && strips) update { menu = PlayerMenu.LIVE_CHANNELS }
+                InputKey.LEFT -> if (!event.repeat && strips) openLiveStrip()
                 InputKey.RIGHT -> if (!event.repeat && info.liveGroups.isNotEmpty()) update { menu = PlayerMenu.LIVE_GROUPS }
                 else -> Unit
             }
@@ -1180,7 +1180,7 @@ class PlayerStore(
             }
             RemoteButtonFunction.CHAPTERS -> if (chapters().isNotEmpty()) execute(PlayerCommand.OpenMenu(PlayerMenu.CHAPTERS))
             RemoteButtonFunction.CHANNEL_LIST ->
-                if (info.live && info.liveChannels.isNotEmpty() && !timeShifted() && canControl()) update { menu = PlayerMenu.LIVE_CHANNELS }
+                if (info.live && info.liveChannels.isNotEmpty() && !timeShifted() && canControl()) openLiveStrip()
             RemoteButtonFunction.LAST_CHANNEL -> {
                 val index = previousChannelKey?.let { previous -> info.liveChannels.indexOfFirst { it.key == previous } } ?: -1
                 if (info.live && canControl() && index >= 0) execute(PlayerCommand.TuneLiveChannel(index))
@@ -2007,6 +2007,12 @@ class PlayerStore(
      */
     private fun rewindWindow(): LiveWindow? =
         info.liveWindow?.takeIf { info.live && watch?.routesControls != true }
+
+    /** Plebz: opens the live player's channel strip, with what is on at this moment. */
+    private fun openLiveStrip() {
+        session.refreshLiveStrip()
+        update { menu = PlayerMenu.LIVE_CHANNELS }
+    }
 
     /** Plebz: the live picture is behind its rewind window's live edge: the viewer went back (or started from the archive). */
     private fun timeShifted(): Boolean {

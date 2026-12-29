@@ -13,6 +13,11 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.2.2 (Build 1022)
+
+### Behoben
+- Am Fernseher ist der QR-Code beim Verbinden mit Simkl jetzt ganz zu sehen.
+
 ## 2.2.1 (Build 1021)
 
 ### Live-TV über IPTV

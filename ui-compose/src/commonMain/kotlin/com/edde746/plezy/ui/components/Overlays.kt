@@ -367,10 +367,10 @@ private class TopFocus {
 
 /**
  * A docked side panel's size: 40 % of the window's width, at least 480 dp (at most the window), its full height;
- * Plebz: on TV ([island]) an island 12 dp clear of the window's edges ([DockedShape]).
+ * Plebz: on TV ([island]) an island 12 dp clear of the window's edges ([DockedShape]), at least [minWidth] wide.
  */
-private fun Modifier.sidePanel(island: Boolean): Modifier =
-    (if (island) padding(PLEBZ_DOCK_MARGIN) else this).widthIn(min = 480.dp).fillMaxWidth(0.4f).fillMaxHeight()
+private fun Modifier.sidePanel(island: Boolean, minWidth: Dp = 480.dp): Modifier =
+    (if (island) padding(PLEBZ_DOCK_MARGIN) else this).widthIn(min = minWidth).fillMaxWidth(0.4f).fillMaxHeight()
 
 // Plebz: Monochrom's island for docked panels (design audit 2026-12-17, B1).
 private val PLEBZ_DOCK_MARGIN = 12.dp
@@ -404,12 +404,14 @@ fun ModalOverlay(
     padded: Boolean = true,
     // Plebz: a ground of the window's own drawn over the pane's (the Sport match window's club colours).
     ground: (androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit)? = null,
+    // Plebz: the least width of TV's panel, for a dialog that needs two columns to fit a TV's height (a sign-in's QR code).
+    dockedWidth: Dp = 480.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val host = LocalOverlayHost.current
     // Opening: the element that has focus now, before anything in the dialog takes it, is where it goes back to.
     val focus = remember { DialogFocus(host?.opener()) }
-    HostedOverlay { isTop, pass -> OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, focus, isTop, pass, ground, content) }
+    HostedOverlay { isTop, pass -> OverlayCard(title, onDismiss, modifier, initialFocus, maxWidth, dismissOnScrim, padded, focus, isTop, pass, ground, dockedWidth, content) }
     DisposableEffect(host) {
         onDispose {
             focus.closed = true
@@ -440,6 +442,7 @@ private fun OverlayCard(
     isTop: () -> Boolean,
     pass: OverlayPass,
     ground: (androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit)?,
+    dockedWidth: Dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardFocus = remember { FocusRequester() }
@@ -460,7 +463,7 @@ private fun OverlayCard(
         }
         val fit = remember { CardFit() }
         Column(
-            modifier = (if (docked) Modifier.sidePanel(island = true) else Modifier.padding(24.dp).widthIn(max = maxWidth).fillMaxWidth())
+            modifier = (if (docked) Modifier.sidePanel(island = true, minWidth = dockedWidth) else Modifier.padding(24.dp).widthIn(max = maxWidth).fillMaxWidth())
                 .then(modifier)
                 .semantics {
                     if (title != null) paneTitle = title

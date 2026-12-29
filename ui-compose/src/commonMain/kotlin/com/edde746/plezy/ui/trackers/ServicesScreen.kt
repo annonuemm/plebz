@@ -215,15 +215,16 @@ private fun SeerrRow(row: SeerrServiceRow, shape: Shape, modifier: Modifier, onC
  * A sign-in waiting for the user, over the screen: the body, the link to type with Copy, a device code's code (large,
  * on the raised fill; a tap copies it), the QR code of the link on its light square, the waiting line, Cancel and Open
  * in the browser (focused). Cancel, Back and the scrim cancel the sign-in. Windows 640 dp wide or more put the QR code
- * beside the text, as large as the card's height allows; narrower ones stack them. The content scrolls, so it fits a
- * 960×540 TV.
+ * beside the text, as large as the card's height allows; narrower ones stack them and scroll. Plebz: a TV's panel is
+ * always wide enough for the first form, and there only the text scrolls: under a QR code a remote finds nothing to
+ * move to, so a code that ran off the panel could never be seen whole.
  *
  * Harness names: `services.connect.<qr|url|copyUrl|code|open|cancel|waiting|toast>`.
  */
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConnectOverlay(dialog: ConnectDialogUi, onOpen: () -> Unit, onCancel: () -> Unit) {
+internal fun ConnectOverlay(dialog: ConnectDialogUi, onOpen: () -> Unit, onCancel: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val open = remember { FocusRequester() }
@@ -232,23 +233,25 @@ private fun ConnectOverlay(dialog: ConnectDialogUi, onOpen: () -> Unit, onCancel
         clipboard.setText(AnnotatedString(text))
         copied = done
     }
-    ModalOverlay(title = dialog.title, onDismiss = onCancel, initialFocus = open, maxWidth = 900.dp, dismissOnScrim = false) {
+    ModalOverlay(title = dialog.title, onDismiss = onCancel, initialFocus = open, maxWidth = 900.dp, dismissOnScrim = false, dockedWidth = CONNECT_TV_WIDTH) {
         BoxWithConstraints(Modifier.weight(1f, fill = false)) {
             val wide = maxWidth >= 640.dp
-            val qr = if (wide) (windowHeight * 0.45f).coerceIn(160.dp, 240.dp) else (maxWidth - 160.dp).coerceIn(140.dp, 200.dp)
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { ConnectDetails(dialog, copy) }
-                        QrPanel(dialog, qr)
+            val narrowQr = (maxWidth - 160.dp).coerceIn(140.dp, 200.dp)
+            if (wide) {
+                // Plebz: the code never taller than the card leaves it, and only the text beside it scrolls.
+                val qr = (windowHeight * 0.45f).coerceIn(160.dp, 240.dp).coerceAtMost(maxHeight - QR_PANEL_PADDING * 2).coerceAtLeast(96.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ConnectDetails(dialog, copy)
+                        WaitingLine(dialog)
                     }
-                } else {
-                    ConnectDetails(dialog, copy)
-                    QrPanel(dialog, qr, Modifier.align(Alignment.CenterHorizontally))
+                    QrPanel(dialog, qr)
                 }
-                Row(Modifier.layoutProbe("services.connect.waiting"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PlebzLoader(Modifier.size(24.dp))
-                    Text(dialog.waiting, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted)
+            } else {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    ConnectDetails(dialog, copy)
+                    QrPanel(dialog, narrowQr, Modifier.align(Alignment.CenterHorizontally))
+                    WaitingLine(dialog)
                 }
             }
         }
@@ -265,6 +268,22 @@ private fun ConnectOverlay(dialog: ConnectDialogUi, onOpen: () -> Unit, onCancel
         }
     }
 }
+
+/** The loader and what the dialog waits for. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WaitingLine(dialog: ConnectDialogUi) {
+    Row(Modifier.layoutProbe("services.connect.waiting"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        PlebzLoader(Modifier.size(24.dp))
+        Text(dialog.waiting, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.TextMuted)
+    }
+}
+
+/** Plebz: a TV panel's width for the text and the QR code side by side. */
+private val CONNECT_TV_WIDTH = 740.dp
+
+/** The raised fill's margin round the QR code. */
+private val QR_PANEL_PADDING = 12.dp
 
 /** The dialog's text: the body, the readable link with Copy, and a device code's code. */
 @Composable
@@ -310,6 +329,6 @@ private fun ConnectDetails(dialog: ConnectDialogUi, copy: (text: String, done: S
 @Composable
 private fun QrPanel(dialog: ConnectDialogUi, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.background(PlezyColors.SurfaceHigh, MaterialTheme.shapes.large)) {
-        QrCodeImage(dialog.url, dialog.title, size, Modifier.padding(12.dp).layoutProbe("services.connect.qr"))
+        QrCodeImage(dialog.url, dialog.title, size, Modifier.padding(QR_PANEL_PADDING).layoutProbe("services.connect.qr"))
     }
 }

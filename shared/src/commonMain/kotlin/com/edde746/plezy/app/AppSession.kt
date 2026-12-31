@@ -2676,7 +2676,7 @@ class AppSession(
         val state = active.store.state.value
         val key = playbacks.playingKey.value ?: return null
         if (!state.paused || state.mode != PlaybackMode.VIDEO) return null
-        val left = (active.store.timeline.value.durationSeconds - active.store.timeline.value.positionSeconds) * 1000
+        val left = active.store.playhead.value.let { it.durationSeconds - it.positionSeconds } * 1000
         return SaverPaused(key, state.title, left.toLong().takeIf { it > 0 })
     }
 

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.edde746.plezy.app.AppSession
 import com.edde746.plezy.presentation.navigation.Route
 import com.edde746.plezy.ui.app.LocalPlezyPlatform
@@ -89,6 +90,10 @@ fun PlayerRoute(app: AppSession) {
             LaunchedEffect(platform.assistiveTechnology) { store.onAssistiveTechnologyChanged(platform.assistiveTechnology) }
             // The user's time to act on controls that hide by themselves: they stay at least that long.
             LaunchedEffect(platform.controlsTimeout) { store.onControlsTimeoutChanged(platform.controlsTimeout) }
+            // Plebz: a film as large as the window needs no upscaler.
+            val window = LocalWindowInfo.current.containerSize
+            val small = platform.inPictureInPicture
+            LaunchedEffect(store, window, small) { if (!small) store.onWindowSize(window.width, window.height) }
             // The end time and a live window's clock times on the platform's 12/24-hour clock.
             val clock24 = use24HourClock()
             LaunchedEffect(clock24) { store.setUse24HourClock(clock24) }

@@ -23,9 +23,10 @@ object MpvStartup {
      * initial buffer pause) and honour 2s/4s/8s when configured. Any line in the user's own `mpv.conf` follows and
      * still wins.
      */
-    fun liveUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false): MpvUserConfig {
+    fun liveUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false, mediatek: Boolean = false): MpvUserConfig {
         val text = buildString {
             if (tv) append(TV_PCM_OUTPUT).append('\n').append(TV_SUBTITLE_SIZE).append('\n')
+            if (tv && mediatek) append(MEDIATEK_SUBTITLES).append('\n')
             if (dolbyDigital) append(DOLBY_DIGITAL_FILTER).append('\n')
             // Plebz: a live stream is studied 1.5 s at most before it plays (Plebz 2.x, 719): FFmpeg otherwise reads a
             // transport stream up to 7 s for streams it announces but that send little (raw playlist channels).
@@ -45,9 +46,10 @@ object MpvStartup {
      * that resumes at the same byte. The library's per-file value yields to a config line, so transcodes take it too
      * (2.x: 20 s; the library has no per-load hook). A `network-timeout` line in the user's own mpv.conf follows and wins.
      */
-    fun vodUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false): MpvUserConfig {
+    fun vodUserConfig(settings: DeviceSettings, dolbyDigital: Boolean = false, tv: Boolean = false, mediatek: Boolean = false): MpvUserConfig {
         val text = buildString {
             if (tv) append(TV_PCM_OUTPUT).append('\n').append(TV_SUBTITLE_SIZE).append('\n')
+            if (tv && mediatek) append(MEDIATEK_SUBTITLES).append('\n')
             if (dolbyDigital) append(DOLBY_DIGITAL_FILTER).append('\n')
             append("network-timeout=").append(VOD_NETWORK_TIMEOUT_SECONDS).append('\n')
             if (settings.mpvConfigText.isNotEmpty()) append(settings.mpvConfigText)
@@ -77,6 +79,22 @@ object MpvStartup {
      * a 16:9 one. A `sub-scale-with-window` line in the user's mpv.conf follows and wins.
      */
     const val TV_SUBTITLE_SIZE = "sub-scale-with-window=yes"
+
+    /**
+     * Plebz: on a MediaTek TV the subtitles' plane is presented only when it changes, not with every frame of the video:
+     * that is the likely cause of a Hisense TV losing frames while subtitles are on (Plezy #3431). Amlogic boxes need the
+     * repeats. The option is our player library's since 0.1.4-plebz.3; Plezy's engine sets it itself from 0.2.x on.
+     */
+    const val MEDIATEK_SUBTITLES = "vo-mediacodec-osd-repeat=no"
+
+    /**
+     * Plebz: whether Android's names say MediaTek: the chip's maker ([socManufacturer], from Android 12 on), before that the
+     * [hardware], which is its part number there (`mt8696`), as the engine tells it for the subtitles' delay.
+     */
+    fun isMediatek(socManufacturer: String?, hardware: String): Boolean =
+        socManufacturer?.equals("mediatek", ignoreCase = true) ?: MEDIATEK_HARDWARE.matches(hardware.lowercase())
+
+    private val MEDIATEK_HARDWARE = Regex("mt\\d{4}[a-z]?")
 
     /** Plebz: how long a film or series stream may hang before FFmpeg reconnects ([vodUserConfig]). */
     const val VOD_NETWORK_TIMEOUT_SECONDS = 15

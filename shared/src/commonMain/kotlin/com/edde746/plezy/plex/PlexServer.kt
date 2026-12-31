@@ -93,6 +93,15 @@ data class PlexConnection(
     }
 }
 
+/**
+ * The name a resources (or persisted) server goes by, trimmed. plex.tv keeps only what stands before an emoji: a
+ * server called "🏠 Home" is listed with an empty `name`, "Home 🏠" as "Home ". For an empty one its computer's name
+ * (`device`) stands in, then its `product`.
+ */
+internal fun plexServerName(json: JsonObject): String =
+    listOf("name", "device", "product").firstNotNullOfOrNull { key -> json[key].stringOrNull()?.trim()?.ifEmpty { null } }
+        ?: "Plex Media Server"
+
 /** A connection candidate: the connection and the URL to probe on it. */
 data class PlexConnectionCandidate(
     val connection: PlexConnection,
@@ -246,20 +255,19 @@ data class PlexServer(
 
     companion object {
         /**
-         * Parses a resources (or persisted) server: non-empty `name`, `clientIdentifier`, `accessToken` and
-         * `connections` are required ([IllegalArgumentException] otherwise); invalid connections are skipped, and so
-         * are the cleartext twins older builds persisted; equal endpoints are kept once, so persisting and re-parsing
-         * is idempotent. `httpsRequired` absent reads as required, `publicAddressMatches` absent as not matching.
+         * Parses a resources (or persisted) server: non-empty `clientIdentifier`, `accessToken` and `connections` are
+         * required ([IllegalArgumentException] otherwise), the name isn't ([plexServerName]); invalid connections are
+         * skipped, and so are the cleartext twins older builds persisted; equal endpoints are kept once, so persisting
+         * and re-parsing is idempotent. `httpsRequired` absent reads as required, `publicAddressMatches` absent as not
+         * matching.
          */
         fun fromJson(json: JsonObject): PlexServer {
-            val name = json["name"].stringOrNull()
             val clientIdentifier = json["clientIdentifier"].stringOrNull()
             val accessToken = json["accessToken"].stringOrNull()
             val rawConnections = json["connections"] as? JsonArray
             require(
-                !name.isNullOrEmpty() && !clientIdentifier.isNullOrEmpty() && !accessToken.isNullOrEmpty() &&
-                    !rawConnections.isNullOrEmpty(),
-            ) { "Invalid server data: missing required fields (name, clientIdentifier, accessToken, or connections)" }
+                !clientIdentifier.isNullOrEmpty() && !accessToken.isNullOrEmpty() && !rawConnections.isNullOrEmpty(),
+            ) { "Invalid server data: missing required fields (clientIdentifier, accessToken, or connections)" }
 
             val parsed = rawConnections.mapNotNull { element ->
                 (element as? JsonObject)?.let { runCatching { PlexConnection.fromJson(it) }.getOrNull() }
@@ -272,7 +280,7 @@ data class PlexServer(
             require(connections.isNotEmpty()) { "Server has no valid connections" }
 
             return PlexServer(
-                name = name,
+                name = plexServerName(json),
                 clientIdentifier = clientIdentifier,
                 accessToken = accessToken,
                 connections = connections,

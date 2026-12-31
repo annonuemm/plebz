@@ -115,6 +115,247 @@ index e26d4d9..0000000
 -             av_log(h, AV_LOG_ERROR, "Failed to set hostname for SNI: %s\n", openssl_get_error(p));
 -             ret = AVERROR_EXTERNAL;
 -             goto fail;
+diff --git a/patches/ffmpeg/pool/0045-hevc-index-the-collocated-motion-field-by-its-own-sps.patch b/patches/ffmpeg/pool/0045-hevc-index-the-collocated-motion-field-by-its-own-sps.patch
+new file mode 100644
+index 0000000..7c7c1d8
+--- /dev/null
++++ b/patches/ffmpeg/pool/0045-hevc-index-the-collocated-motion-field-by-its-own-sps.patch
+@@ -0,0 +1,60 @@
++From 02ea66e56e21c72918f5cce9af5514985f9ed607 Mon Sep 17 00:00:00 2001
++From: Michael Niedermayer <michael@niedermayer.cc>
++Date: Sat, 21 Nov 2026 05:50:44 +0100
++Subject: [PATCH] avcodec/hevc/mvs: index the motion field of the collocated
++ picture with the layout of its own SPS
++
++Fixes: out of array read
++Fixes: ZEce6I5sHy6P
++Fixes: ANT-2026-G6NFGQWE
++Found-by: Anthropic's OSS Scanner
++
++Out of array read Replicated through UnModified FFmpeg with ASAN
++
++Signed-off-by: Michael Niedermayer <michael@niedermayer.cc>
++(cherry picked from commit 416425c6cabae80bd9705a9d9d88457513e07b92)
++
++diff --git a/libavcodec/hevc/mvs.c b/libavcodec/hevc/mvs.c
++index 55f115ad0c..1a838c61d1 100644
++--- a/libavcodec/hevc/mvs.c
+++++ b/libavcodec/hevc/mvs.c
++@@ -224,7 +224,7 @@ static int temporal_luma_motion_vector(const HEVCContext *s, const HEVCSPS *sps,
++     const MvField *tab_mvf;
++     MvField temp_col;
++     int x, y, x_pu, y_pu;
++-    int min_pu_width = sps->min_pu_width;
+++    int min_pu_width, log2_min_pu_size;
++     int availableFlagLXCol = 0;
++     int colPic;
++ 
++@@ -237,6 +237,8 @@ static int temporal_luma_motion_vector(const HEVCContext *s, const HEVCSPS *sps,
++ 
++     tab_mvf = ref->tab_mvf;
++     colPic  = ref->poc;
+++    min_pu_width     = ref->pps->sps->min_pu_width;
+++    log2_min_pu_size = ref->pps->sps->log2_min_pu_size;
++ 
++     //bottom right collocated motion vector
++     x = x0 + nPbW;
++@@ -250,8 +252,8 @@ static int temporal_luma_motion_vector(const HEVCContext *s, const HEVCSPS *sps,
++         y                 &= ~15;
++         if (s->avctx->active_thread_type == FF_THREAD_FRAME)
++             ff_progress_frame_await(&ref->tf, y);
++-        x_pu               = x >> sps->log2_min_pu_size;
++-        y_pu               = y >> sps->log2_min_pu_size;
+++        x_pu               = x >> log2_min_pu_size;
+++        y_pu               = y >> log2_min_pu_size;
++         temp_col           = TAB_MVF(x_pu, y_pu);
++         availableFlagLXCol = DERIVE_TEMPORAL_COLOCATED_MVS;
++     }
++@@ -264,8 +266,8 @@ static int temporal_luma_motion_vector(const HEVCContext *s, const HEVCSPS *sps,
++         y                 &= ~15;
++         if (s->avctx->active_thread_type == FF_THREAD_FRAME)
++             ff_progress_frame_await(&ref->tf, y);
++-        x_pu               = x >> sps->log2_min_pu_size;
++-        y_pu               = y >> sps->log2_min_pu_size;
+++        x_pu               = x >> log2_min_pu_size;
+++        y_pu               = y >> log2_min_pu_size;
++         temp_col           = TAB_MVF(x_pu, y_pu);
++         availableFlagLXCol = DERIVE_TEMPORAL_COLOCATED_MVS;
++     }
+diff --git a/patches/ffmpeg/pool/0046-hevc-reject-a-second-layer-with-id-0.patch b/patches/ffmpeg/pool/0046-hevc-reject-a-second-layer-with-id-0.patch
+new file mode 100644
+index 0000000..5c6988a
+--- /dev/null
++++ b/patches/ffmpeg/pool/0046-hevc-reject-a-second-layer-with-id-0.patch
+@@ -0,0 +1,31 @@
++From 2e9e40729aa529655b4e512b15f84e8368a29c39 Mon Sep 17 00:00:00 2001
++From: Michael Niedermayer <michael@niedermayer.cc>
++Date: Sat, 21 Nov 2026 05:27:56 +0100
++Subject: [PATCH] avcodec/hevc/ps: reject layer_id_in_nuh[1] equal to 0
++
++F.7.4.3.1.1 requires layer_id_in_nuh[i] to be greater than
++layer_id_in_nuh[i - 1] for i greater than 0.
++
++Fixes: use after free
++Fixes: ikkOETXvcprD
++Fixes: ANT-2026-FB7FBKP5
++Found-by: Anthropic's OSS Scanner
++
++Use after free Replicated through UnModified FFmpeg with ASAN
++
++Signed-off-by: Michael Niedermayer <michael@niedermayer.cc>
++(cherry picked from commit 7562dbe0614f382d78e3a8032af277cb10f1eb53)
++
++diff --git a/libavcodec/hevc/ps.c b/libavcodec/hevc/ps.c
++index 9efeb09c66..8fff0e2079 100644
++--- a/libavcodec/hevc/ps.c
+++++ b/libavcodec/hevc/ps.c
++@@ -578,7 +578,7 @@ static int decode_vps_ext(GetBitContext *gb, AVCodecContext *avctx, HEVCVPS *vps
++ 
++     if (get_bits1(gb)) { /* vps_nuh_layer_id_present_flag */
++         int layer_id_in_nuh = get_bits(gb, 6);
++-        if (layer_id_in_nuh >= FF_ARRAY_ELEMS(vps->layer_idx)) {
+++        if (!layer_id_in_nuh || layer_id_in_nuh >= FF_ARRAY_ELEMS(vps->layer_idx)) {
++             av_log(avctx, AV_LOG_ERROR, "Invalid layer_id_in_nuh[1]: %d\n",
++                    layer_id_in_nuh);
++             return AVERROR_INVALIDDATA;
+diff --git a/patches/ffmpeg/pool/0050-spdifenc-keep-the-space-of-a-missing-truehd-unit.patch b/patches/ffmpeg/pool/0050-spdifenc-keep-the-space-of-a-missing-truehd-unit.patch
+new file mode 100644
+index 0000000..068ee21
+--- /dev/null
++++ b/patches/ffmpeg/pool/0050-spdifenc-keep-the-space-of-a-missing-truehd-unit.patch
+@@ -0,0 +1,132 @@
++From: edde746 <86283021+edde746@users.noreply.github.com>
++Date: Tue, 29 Dec 2026 11:00:00 +0100
++Subject: [PATCH] avformat/spdifenc: keep the space of an access unit that is
++ missing at a TrueHD branch
++
++At a jump of output_timing the padding comes from the change of the
++output_timing - input_timing offset (2db563fac2), so that the output runs on
++without a gap. Remuxes of seamless-branching discs can lack one access unit at
++the branch: output_timing is then one frame further than expected, while
++input_timing runs on. Every later access unit left 2560 bytes earlier than its
++input_timing. If the offset also grew by more than the space left, the padding
++was negative and all of it was dropped: 1678 bytes early in the reported
++stream ("expected 23512 got 23552, timing delta 147 => 190"), and the receiver
++stayed silent until the carrier was interrupted.
++
++Leave the missing unit's 2560 bytes, which puts the next one where its
++input_timing has it. This departs from FFmpeg also where 2db563fac2 finds
++padding in range: there it closes the gap, which places a unit after a missing
++one differently depending on the size of the unit before the branch, and the
++units stay early for the rest of the stream.
++
++Only a gap of exactly one unit is taken for a missing one. Two or more can't be
++told from unrelated timing on the same grid, where up to 37 ms of padding would
++be wrong; they are treated as such.
++
++Negative or too much padding at any other jump means the timing before and
++after is unrelated: the previous unit gets its nominal 2560 bytes instead of
++none. The MAT packers of LAV Filters and Kodi do that where the offset grows.
++
++Fixes: https://github.com/edde746/plezy/issues/3436
++
++diff --git a/libavformat/spdifenc.c b/libavformat/spdifenc.c
++index 0b8d8c5..cc6eb82 100644
++--- a/libavformat/spdifenc.c
+++++ b/libavformat/spdifenc.c
++@@ -59,10 +59,10 @@
++ #include "libavutil/opt.h"
++ 
++ /*
++- * With padding up to MAT_FRAME_SIZE*2 allowed, TrueHD/MLP can complete two MAT
++- * buffers with one AVPacket. A third is needed for the active buffer, so no
++- * less than three are required. Since no more than one MAT can be written per
++- * AVPacket, extra headroom has been given.
+++ * With padding up to MAT_FRAME_SIZE*2 allowed, and the space of a missing frame
+++ * on top, TrueHD/MLP can complete three MAT buffers with one AVPacket. A fourth
+++ * is needed for the active buffer, so no less than four are required. Since no
+++ * more than one MAT can be written per AVPacket, extra headroom has been given.
++  *
++  * E-AC-3 and DTS-HD only need hd_buf[0].
++  */
++@@ -606,8 +606,17 @@ static int spdif_header_truehd(AVFormatContext *s, AVPacket *pkt)
++              * to output_timing at a discontinuity then additional padding can be
++              * added to preserve the correct MAT timing and IEC61937 carrier.  So
++              * at the discontinuity compute padding based on the output-input
++-             * timing delta relative to the new output-input delta.  Negative or
++-             * excessive padding will be ignored and logged.
+++             * timing delta relative to the new output-input delta.
+++             *
+++             * That keeps the output contiguous.  But if output_timing is one
+++             * frame further than expected, a remux dropped an access unit at
+++             * the branch: leave its space, which puts this one where
+++             * input_timing, which runs on, has it.  More than one missing frame
+++             * can't be told from unrelated timing and gets no space.
+++             *
+++             * If the new delta is larger than the previous one by more than the
+++             * space left, the padding is negative.  The timing is unrelated
+++             * then, and the previous frame gets its nominal space.
++              *
++              * output_timing is always ahead by one frame period, so one period is
++              * always subtracted before comparison.
++@@ -621,6 +630,7 @@ static int spdif_header_truehd(AVFormatContext *s, AVPacket *pkt)
++                                              input_timing);
++             int prev_padding = 0;
++             int discontinuity_padding = 0;
+++            int missing_padding = 0;
++ 
++             output_discontinuity = 1;
++             discontinuity_padding = (previous_oi_delta - current_oi_delta) *
++@@ -629,29 +639,39 @@ static int spdif_header_truehd(AVFormatContext *s, AVPacket *pkt)
++             if (ctx->truehd_prev_size)
++                 prev_padding = TRUEHD_NOMINAL_AU_SPACING - ctx->truehd_prev_size;
++ 
++-            padding_remaining = prev_padding + discontinuity_padding;
++-
++-            if (padding_remaining < 0 || padding_remaining > max_padding_per_packet) {
++-                avpriv_request_sample(s,
++-                                      "Unusual TrueHD output_timing discontinuity: "
++-                                      "expected %"PRIu16" got %"PRIu16", "
++-                                      "timing delta %d => %d, prev padding %d, "
++-                                      "discontinuity padding %d, "
++-                                      "total padding %d ignored",
++-                                      ctx->truehd_output_timing, au.output_timing,
++-                                      previous_oi_delta, current_oi_delta, prev_padding,
++-                                      discontinuity_padding, padding_remaining);
++-                padding_remaining = 0;
+++            if ((uint16_t)(au.output_timing - ctx->truehd_output_timing) ==
+++                ctx->truehd_samples_per_frame)
+++                missing_padding = TRUEHD_NOMINAL_AU_SPACING;
+++
+++            padding_remaining = prev_padding + discontinuity_padding + missing_padding;
+++
+++            if (padding_remaining < 0 ||
+++                padding_remaining > max_padding_per_packet + missing_padding) {
+++                int total_padding = padding_remaining;
+++
+++                padding_remaining = FFMAX(prev_padding, 0);
+++                av_log(s, AV_LOG_WARNING,
+++                       "Unusual TrueHD output_timing discontinuity: "
+++                       "expected %"PRIu16" got %"PRIu16", "
+++                       "timing delta %d => %d, prev padding %d, "
+++                       "discontinuity padding %d, "
+++                       "missing frame padding %d, "
+++                       "total padding %d replaced by %d\n",
+++                       ctx->truehd_output_timing, au.output_timing,
+++                       previous_oi_delta, current_oi_delta, prev_padding,
+++                       discontinuity_padding, missing_padding, total_padding,
+++                       padding_remaining);
++             } else {
++                 av_log(s, AV_LOG_VERBOSE,
++                        "TrueHD output_timing discontinuity: "
++                        "expected %"PRIu16" got %"PRIu16", "
++                        "timing delta %d => %d, prev padding %d, "
++                        "discontinuity padding %d, "
+++                       "missing frame padding %d, "
++                        "total padding %d\n",
++                        ctx->truehd_output_timing, au.output_timing,
++                        previous_oi_delta, current_oi_delta, prev_padding,
++-                       discontinuity_padding, padding_remaining);
+++                       discontinuity_padding, missing_padding, padding_remaining);
++             }
++         }
++ 
 diff --git a/patches/ffmpeg/pool/0080-http-persistent-range-requests.patch b/patches/ffmpeg/pool/0080-http-persistent-range-requests.patch
 index 65ad3ae..d95a0de 100644
 --- a/patches/ffmpeg/pool/0080-http-persistent-range-requests.patch
@@ -715,8 +956,48 @@ index a38c5a6..b22fe08 100644
               s->buf_end = s->buffer + old_buf_size;
               s->hd      = old_hd;
               s->range_end = old_range_end;
+diff --git a/patches/ffmpeg/pool/0112-mediacodec-never-shed-a-vp9-frame.patch b/patches/ffmpeg/pool/0112-mediacodec-never-shed-a-vp9-frame.patch
+new file mode 100644
+index 0000000..56857bb
+--- /dev/null
++++ b/patches/ffmpeg/pool/0112-mediacodec-never-shed-a-vp9-frame.patch
+@@ -0,0 +1,24 @@
++Subject: [PATCH] avcodec/mediacodec: never shed a VP9 frame
++
++0111 took a shown VP9 frame that refreshes no reference slot out of the input
++of a decoder that falls behind. Such a frame still leaves state the next one
++uses (motion vectors, segmentation map, loop filter deltas, probabilities), so
++the picture broke up until the next key frame. From mpv-build 27b71c2, which
++takes it out of 0111 itself.
++
++diff --git a/libavcodec/mediacodec_shed.c b/libavcodec/mediacodec_shed.c
++index 9e6f7e69..8d69206b 100644
++--- a/libavcodec/mediacodec_shed.c
+++++ b/libavcodec/mediacodec_shed.c
++@@ -483,8 +483,9 @@ int ff_mediacodec_shed_packet(MediaCodecShedContext *sh, AVCodecContext *avctx,
++             return 0;
++         pkt->size = 0;
++         return 1;
++-    case AV_CODEC_ID_VP9:
++-        return ff_mediacodec_shed_vp9_packet(pkt);
+++    // VP9 is never shed: whatever its refresh flags, the next frame takes the
+++    // last decoded one's motion vectors, segmentation map, loop filter deltas
+++    // and saved probabilities, which an error-resilient frame resets.
++     default:
++         return 0;
++     }
+diff --git a/patches/ffmpeg/series.android b/patches/ffmpeg/series.android
+index 0ae70a3..fa5102a 100644
+--- a/patches/ffmpeg/series.android
++++ b/patches/ffmpeg/series.android
+@@ -22,3 +22,5 @@
+ 0032-mediacodec-keep-codec-errors-across-a-flush.patch
+ 0038-mediacodec-media3-rate-switch.patch
+ 0040-mediacodec-export-hdr-static-metadata.patch
++# Plebz: a VP9 frame is never left out of the decoder's input.
++0112-mediacodec-never-shed-a-vp9-frame.patch
 diff --git a/patches/ffmpeg/series.common b/patches/ffmpeg/series.common
-index 5b4b16c..14d74bd 100644
+index 5b4b16c..f35d832 100644
 --- a/patches/ffmpeg/series.common
 +++ b/patches/ffmpeg/series.common
 @@ -1,5 +1,5 @@
@@ -726,7 +1007,7 @@ index 5b4b16c..14d74bd 100644
  # second platform needs the same pool file, instead of copying it into another
  # series -- the pool entry stays the single source of truth and the resolved
  # order stays series.common first.
-@@ -21,14 +21,6 @@
+@@ -21,20 +21,20 @@
  # OpenSSL is the TLS backend on apple, android and windows. Linux configures
  # GnuTLS, so tls_openssl.c is not compiled there and this changes nothing.
  0035-tls-openssl-read-ahead.patch
@@ -741,6 +1022,20 @@ index 5b4b16c..14d74bd 100644
  # TrueHD passthrough keeps its MAT padding across a seamless-branch timing
  # jump instead of dropping it, which broke the carrier cadence a receiver
  # locks onto (edde746/plezy#2925). Upstream 2db563fac2, in no release through
+ # n9.0.2; drop it once the pin carries it. mpv patch 0026 recreates the muxer
+ # on seek, which this fix relies on.
+ 0039-spdifenc-preserve-truehd-mat-padding-across-branches.patch
++# The unit missing at such a branch keeps its space, or the receiver stays
++# silent until a pause (edde746/plezy#3436). Not upstream.
++0050-spdifenc-keep-the-space-of-a-missing-truehd-unit.patch
++# Two memory errors in the HEVC decoder that a crafted file reaches: on
++# release/8.0 after n8.0.4 (02ea66e56, 2e9e40729); drop both with the next point
++# release.
++0045-hevc-index-the-collocated-motion-field-by-its-own-sps.patch
++0046-hevc-reject-a-second-layer-with-id-0.patch
+ # NEON inverse MDCT for aarch64, which the float AAC, AC-3/E-AC-3, Opus and
+ # Vorbis decoders run through: upstream a122b3c3b6 and 31d17a6cac (on
+ # release/9.1); drop it once the pin carries them. Other architectures, and
 diff --git a/patches/libass/pool/0016-outline-reject-int32-min.patch b/patches/libass/pool/0016-outline-reject-int32-min.patch
 new file mode 100644
 index 0000000..c7061b2
@@ -942,6 +1237,418 @@ index 3f0655a..88474db 100644
 +0017-ass-recode-an-empty-input.patch
 +0018-fontselect-embedded-font-freed-once.patch
 +0019-shaper-reference-table-freed-once.patch
+diff --git a/patches/mpv/pool/0158-vo-mediacodec-a-delayed-osd-plane-without-the-repeats.patch b/patches/mpv/pool/0158-vo-mediacodec-a-delayed-osd-plane-without-the-repeats.patch
+new file mode 100644
+index 0000000..a856eb2
+--- /dev/null
++++ b/patches/mpv/pool/0158-vo-mediacodec-a-delayed-osd-plane-without-the-repeats.patch
+@@ -0,0 +1,103 @@
++Subject: [PATCH] vo_mediacodec: a delayed OSD plane without the repeats
++
++--vo-mediacodec-osd-repeat=no keeps the delay of 0145 and leaves out its swap
++per video frame, the suspected cause of lost video frames on a MediaTek MT9676
++TV while a subtitle track is on (edde746/plezy#3431). Defaults to yes. From
++mpv-build 6b05d1e, which has it in 0145 itself.
++
++diff --git a/DOCS/man/vo.rst b/DOCS/man/vo.rst
++index 3d7d4c2..8b23d2f 100644
++--- a/DOCS/man/vo.rst
+++++ b/DOCS/man/vo.rst
++@@ -796,10 +796,17 @@ Available video output drivers are:
++     codec paths put the picture on screen a vsync after a GL layer given the
++     same timestamp; the embedder supplies the offset it measured. Only the
++     presentation time is shifted, the rendered pts is not. A delayed plane
++-    is presented on every video frame, its unchanged content again, rather
++-    than only when the content changes; on Amlogic, updates that arrived
+++    is presented on every video frame, unless ``--vo-mediacodec-osd-repeat``
+++    is ``no``, rather than only on changes; on Amlogic, updates that arrived
++     only with a subtitle change made the video judder.
++ 
+++    ``--vo-mediacodec-osd-repeat=<yes|no>`` (default yes) presents a delayed
+++    OSD plane (``--vo-mediacodec-osd-vsync-delay`` above 0) on every video
+++    frame. With ``no`` the plane is presented only when its content changes,
+++    still at the delayed time; for a platform whose video keeps its cadence
+++    without the repeats and drops frames to the extra swaps. Without a delay
+++    the plane is presented only on changes either way.
+++
++     ``--vo-mediacodec-letterbox-fill=<yes|no>`` (default yes) fills the OSD
++     plane outside the video rectangle opaque black. The OSD Surface spans
++     the whole view, so the letterbox shows whatever it holds there; with
++diff --git a/video/out/vo_mediacodec.c b/video/out/vo_mediacodec.c
++index 6ca200a..12a00fa 100644
++--- a/video/out/vo_mediacodec.c
+++++ b/video/out/vo_mediacodec.c
++@@ -733,6 +733,7 @@ static struct mp_osd_res mediacodec_osd_geometry(
++ struct mediacodec_opts {
++     char *video_rect;
++     int osd_vsync_delay;
+++    bool osd_repeat;
++     bool letterbox_fill;
++     int64_t osd_surface;
++ };
++@@ -745,12 +746,14 @@ static const struct m_sub_options mediacodec_conf = {
++         {"vo-mediacodec-video-rect", OPT_STRING(video_rect)},
++         {"vo-mediacodec-osd-vsync-delay", OPT_INT(osd_vsync_delay),
++             M_RANGE(0, 3)},
+++        {"vo-mediacodec-osd-repeat", OPT_BOOL(osd_repeat)},
++         {"vo-mediacodec-letterbox-fill", OPT_BOOL(letterbox_fill)},
++         {0},
++     },
++     .size = sizeof(struct mediacodec_opts),
++     .defaults = &(const struct mediacodec_opts){
++         .video_rect = "",
+++        .osd_repeat = true,
++         .letterbox_fill = true,
++     },
++ };
++@@ -2760,11 +2763,13 @@ static void stats_tick(struct vo *vo)
++ // video frame, not only when its content changes: on Amlogic, a plane a
++ // refresh behind its picture that updated only with its content put a judder
++ // pair into the video at most updates, and one updated on every frame put in
++-// none.
++-static void osd_set_vsync_delay(struct priv *p, int delay)
+++// none. --vo-mediacodec-osd-repeat=no keeps the delay alone, for a platform
+++// whose video keeps its cadence either way and loses frames to the swaps.
+++static void osd_set_vsync_delay(struct priv *p,
+++                                const struct mediacodec_opts *opts)
++ {
++-    p->osd_vsync_delay = delay;
++-    p->osd.repeat_unchanged = delay > 0;
+++    p->osd_vsync_delay = opts->osd_vsync_delay;
+++    p->osd.repeat_unchanged = opts->osd_vsync_delay > 0 && opts->osd_repeat;
++ }
++ 
++ static void osd_init(struct vo *vo)
++@@ -2854,7 +2859,7 @@ static int preinit(struct vo *vo)
++     p->osd_surface = opts->osd_surface;
++     if (!mediacodec_geometry_parse(opts->video_rect, &p->osd_geometry))
++         MP_WARN(vo, "Invalid --vo-mediacodec-video-rect; ignoring geometry.\n");
++-    osd_set_vsync_delay(p, opts->osd_vsync_delay);
+++    osd_set_vsync_delay(p, opts);
++     p->letterbox_fill = opts->letterbox_fill;
++     m_config_cache_set_wakeup_cb(p->opts_cache, opts_wakeup, vo);
++     vo->hwdec_devs = hwdec_devices_create();
++@@ -3071,7 +3076,7 @@ static void update_opts(struct vo *vo)
++         p->osd_surface = opts->osd_surface;
++         if (geometry_ok)
++             p->osd_geometry = geometry;
++-        osd_set_vsync_delay(p, opts->osd_vsync_delay);
+++        osd_set_vsync_delay(p, opts);
++         p->letterbox_fill = opts->letterbox_fill;
++         osd_init(vo);
++         vo->want_redraw = true;
++@@ -3079,7 +3084,7 @@ static void update_opts(struct vo *vo)
++     if (!p->osd_threads_created)
++         return;
++     mp_mutex_lock(&p->osd.lock);
++-    osd_set_vsync_delay(p, opts->osd_vsync_delay);
+++    osd_set_vsync_delay(p, opts);
++     bool changed = geometry_ok &&
++                    !mediacodec_geometry_equal(p->osd_geometry, geometry);
++     if (changed)
+diff --git a/patches/mpv/pool/0162-vo-gpu-draw-only-the-picture-of-a-padded-buffer.patch b/patches/mpv/pool/0162-vo-gpu-draw-only-the-picture-of-a-padded-buffer.patch
+new file mode 100644
+index 0000000..53231e7
+--- /dev/null
++++ b/patches/mpv/pool/0162-vo-gpu-draw-only-the-picture-of-a-padded-buffer.patch
+@@ -0,0 +1,139 @@
++Subject: [PATCH] vo_gpu: draw only the picture of a padded decoder buffer
++
++A MediaCodec decoder may hand out buffers larger than its picture: the Fire TV
++gives 1920x1088 for any smaller film, others round the height up to 16 lines.
++hwdec_aimagereader keeps the buffer's size in the texture, and the hardware
++decoding path took that size for the plane's too, where software decoding
++gives a plane the picture's. The picture is at the buffer's top left, so what
++went by the plane's size was wrong:
++
++- dumb mode drew the whole buffer: a 640x360 film in the top left third of the
++  screen on green, 1440x1080 squeezed beside a green strip;
++- a turned picture was turned around the buffer's middle: a turned 1440x1080
++  film had a green strip and lost as much of its picture, in both modes;
++- scaling blended a line of the padding into the right and bottom edge;
++- the offscreen textures, and the size user shaders see at MAIN, were the
++  buffer's.
++
++Give the plane the picture's size and leave the buffer's to the texture
++coordinates. Where the picture ends inside the buffer, stop sampling a pixel
++short of its edge: the driver converts from subsampled YUV, so that is where
++the last chroma sample is free of the padding (SurfaceTexture's transform does
++the same). User shaders and debanding on the RGB plane read a padded plane
++through a copy, as they do an emulated 16-bit one.
++
++A buffer without padding gets the shaders and textures it had.
++
++---
++diff --git a/video/out/gpu/video.c b/video/out/gpu/video.c
++--- a/video/out/gpu/video.c
+++++ b/video/out/gpu/video.c
++@@ -92,6 +92,7 @@
++     float multiplier; // multiplier to be used when sampling
++     struct ra_tex *tex;
++     int w, h; // logical size (after transformation)
+++    int tex_w, tex_h; // part of tex the picture covers (0 = all of it)
++     struct gl_transform transform; // rendering transformation
++     int padding; // number of leading padding components (e.g. 2 = rg is padding)
++ };
++@@ -895,6 +896,8 @@
++             .multiplier = tex_mul,
++             .w = t->w,
++             .h = t->h,
+++            .tex_w = t->w,
+++            .tex_h = t->h,
++             .padding = padding,
++         };
++ 
++@@ -1423,6 +1426,13 @@
++     "vec4(dot((" t ").rg, vec2(255.0/65535.0, 65280.0/65535.0)), " \
++          "dot((" t ").ba, vec2(255.0/65535.0, 65280.0/65535.0)), 0.0, 1.0)"
++ 
+++// Whether the picture covers only the top left part of its texture.
+++static bool image_is_padded(struct image img)
+++{
+++    return img.tex && ((img.tex_w && img.tex_w < img.tex->params.w) ||
+++                       (img.tex_h && img.tex_h < img.tex->params.h));
+++}
+++
++ // Copy a texture to the vec4 color, while increasing offset. Also applies
++ // the texture multiplier to the sampled color
++ static void copy_image(struct gl_video *p, unsigned int *offset, struct image img)
++@@ -1448,13 +1458,34 @@
++         img.multiplier *= 1.0 / (tex_max - 1);
++     }
++ 
+++    char pos[48];
+++    snprintf(pos, sizeof(pos), "texcoord%d", id);
+++    if (image_is_padded(img)) {
+++        // Keep the linear filter from blending the padding into the picture's
+++        // last row and column. The driver converts an external texture from
+++        // subsampled YUV: only a whole pixel from the edge does its chroma
+++        // come from the picture alone.
+++        const struct ra_tex_params *tex = &img.tex->params;
+++        float inset = tex->external_oes ? 1.0 : 0.5;
+++        float edge[2] = {
+++            img.tex_w < tex->w ? img.tex_w - inset : tex->w,
+++            img.tex_h < tex->h ? img.tex_h - inset : tex->h,
+++        };
+++        if (!tex->non_normalized) {
+++            edge[0] /= tex->w;
+++            edge[1] /= tex->h;
+++        }
+++        gl_sc_uniform_vec2(p->sc, mp_tprintf(32, "texture_edge%d", id), edge);
+++        snprintf(pos, sizeof(pos), "min(texcoord%d, texture_edge%d)", id, id);
+++    }
+++
++     if (image_is_emulated16(img)) {
++-        GLSLF("{ vec4 raw16 = texture(texture%d, texcoord%d);\n", id, id);
+++        GLSLF("{ vec4 raw16 = texture(texture%d, %s);\n", id, pos);
++         GLSLF("  color.%s = %f * " EMULATED16_UNPACK("raw16") ".%s; }\n",
++               dst, img.multiplier, src);
++     } else {
++-        GLSLF("color.%s = %f * vec4(texture(texture%d, texcoord%d)).%s;\n",
++-              dst, img.multiplier, id, id, src);
+++        GLSLF("color.%s = %f * vec4(texture(texture%d, %s)).%s;\n",
+++              dst, img.multiplier, id, pos, src);
++     }
++ 
++     *offset += count;
++@@ -2256,12 +2287,15 @@
++     // will read them: those sample the raw texture themselves and cannot
++     // reconstruct the byte pairs. The scalers and copy_image() can, so
++     // without hooks the plane stays inline and this pass is skipped.
+++    // The same goes for a plane that covers only a part of its texture: hooks
+++    // take a texture's size for the picture's and would read the padding.
++     for (int n = 0; n < 4; n++) {
++         if (!img[n].tex)
++             continue;
++         bool integer = img[n].tex->params.format->ctype == RA_CTYPE_UINT;
++         bool emulated = image_is_emulated16(img[n]) && p->num_tex_hooks > 0;
++-        if (integer || emulated) {
+++        bool padded = image_is_padded(img[n]) && p->num_tex_hooks > 0;
+++        if (integer || emulated || padded) {
++             GLSLF("// use_integer fix for plane %d\n", n);
++             copy_image(p, &(int){0}, img[n]);
++             pass_describe(p, "use_integer fix");
++@@ -3781,15 +3815,18 @@
++ 
++         vimg->hwdec_mapped = true;
++         if (ok) {
+++            struct ra_tex **tex = p->hwdec_mapper->tex;
+++            // The decoder's buffer can be larger than the picture, which then
+++            // is at its top left. The plane is the picture, as in software
+++            // decoding; the texture keeps the buffer's size.
++             struct mp_image layout = {0};
++             mp_image_set_params(&layout, &p->image_params);
++-            struct ra_tex **tex = p->hwdec_mapper->tex;
++             for (int n = 0; n < p->plane_count; n++) {
++                 vimg->planes[n] = (struct texplane){
++-                    .w = mp_image_plane_w(&layout, n),
++-                    .h = mp_image_plane_h(&layout, n),
+++                    .w = MPMIN(tex[n]->params.w, mp_image_plane_w(&layout, n)),
+++                    .h = MPMIN(tex[n]->params.h, mp_image_plane_h(&layout, n)),
++                     .tex = tex[n],
++-                    .flipped = layout.params.vflip,
+++                    .flipped = p->image_params.vflip,
++                 };
++             }
++         } else {
+diff --git a/patches/mpv/pool/0300-sd-lavc-keep-blu-ray-subtitles-place-on-a-cropped-film.patch b/patches/mpv/pool/0300-sd-lavc-keep-blu-ray-subtitles-place-on-a-cropped-film.patch
+new file mode 100644
+index 0000000..7699c68
+--- /dev/null
++++ b/patches/mpv/pool/0300-sd-lavc-keep-blu-ray-subtitles-place-on-a-cropped-film.patch
+@@ -0,0 +1,57 @@
++Subject: [PATCH] sd_lavc: keep Blu-ray subtitles' place and size on a cropped film
++
++A disc's subtitles are placed on its whole frame, black bars included. For a
++film whose bars were cut off, that frame was squeezed into the picture: at
++2.39:1 the subtitles came out at three quarters of their size and sat well
++above the picture's lower edge.
++
++Lay the frame over the bars again, centred on the picture, as large as the
++picture's width asks for and the window has room for. Nothing changes where
++the frame is no taller than the picture, for other subtitles, for SD video
++with a pixel aspect of its own, or without bars to draw in.
++
++---
++diff --git a/sub/sd_lavc.c b/sub/sd_lavc.c
++--- a/sub/sd_lavc.c
+++++ b/sub/sd_lavc.c
++@@ -437,6 +437,30 @@
++     return current;
++ }
++ 
+++// Blu-ray subtitles are placed on the disc's whole frame, w x h. A film whose
+++// black bars were cut off shows only the middle of that frame: lay the frame
+++// over the bars again instead of squeezing it into the picture, as far as the
+++// window has room for it.
+++static struct mp_osd_res uncropped_frame(struct mp_osd_res d, int w, int h)
+++{
+++    int vidw = d.w - d.ml - d.mr;
+++    int vidh = d.h - d.mt - d.mb;
+++    if (w <= 0 || h <= 0 || vidw <= 0 || vidh <= 0 || !(d.display_par > 0))
+++        return d;
+++    double cover = vidw / (w * d.display_par);
+++    double room = MPMIN(d.w / (w * d.display_par), d.h / (double)h);
+++    int extra = lrint(MPMIN(cover, room) * h) - vidh;
+++    if (extra <= 0)
+++        return d;
+++    d.mt -= extra / 2;
+++    d.mb -= extra - extra / 2;
+++    // A picture that is not in the window's middle: keep the frame inside.
+++    int off = d.mt < 0 ? d.mt : d.mb < 0 ? -d.mb : 0;
+++    d.mt -= off;
+++    d.mb += off;
+++    return d;
+++}
+++
++ static struct sub_bitmaps *get_bitmaps(struct sd *sd, struct mp_osd_res d,
++                                        int format, double pts, bool prefetch)
++ {
++@@ -524,6 +548,9 @@
++         }
++     }
++ 
+++    if (video_par == -1)
+++        d = uncropped_frame(d, w, h);
+++
++     osd_rescale_bitmaps(res, w, h, d, video_par);
++ 
++     if (opts->sub_scale != 1.0 && shared_opts->ass_style_override[sd->order]) {
+diff --git a/patches/mpv/series.android b/patches/mpv/series.android
+index 7be41e0..2ec8c1a 100644
+--- a/patches/mpv/series.android
++++ b/patches/mpv/series.android
+@@ -36,3 +36,11 @@
+ 0155-ao-audiotrack-run-a-passthrough-track-at-audio-priority.patch
+ 0156-ao-audiotrack-extrapolate-a-pcm-timestamp-on-its-own-clock.patch
+ 0157-ao-audiotrack-drop-a-stale-or-pre-flush-pcm-timestamp.patch
++# Plebz: MediaTek boxes keep the delayed subtitle plane but not its swap per video
++# frame (edde746/plezy#3431); the app sets the option.
++0158-vo-mediacodec-a-delayed-osd-plane-without-the-repeats.patch
++# A decoder buffer larger than its picture: dumb mode, turned video and user
++# shaders drew the padding too.
++0162-vo-gpu-draw-only-the-picture-of-a-padded-buffer.patch
++# Plebz: Blu-ray subtitles on a film without its black bars.
++0300-sd-lavc-keep-blu-ray-subtitles-place-on-a-cropped-film.patch
+diff --git a/platforms/android/lib/src/main/kotlin/com/edde746/mpv/GpuVoPolicy.kt b/platforms/android/lib/src/main/kotlin/com/edde746/mpv/GpuVoPolicy.kt
+index 8b69f68..ca2871c 100644
+--- a/platforms/android/lib/src/main/kotlin/com/edde746/mpv/GpuVoPolicy.kt
++++ b/platforms/android/lib/src/main/kotlin/com/edde746/mpv/GpuVoPolicy.kt
+@@ -55,8 +55,9 @@ object GpuVoPolicy {
+      * in mpv, `device` keeps the plane and trusts the platform, `auto` keeps the plane from
+      * [PLATFORM_HDR_TO_SDR_MIN_SDK] and tone-maps in mpv below it. Which is cheaper depends on the device:
+      * - The platform converts in the hardware composer where it can, and costs no GPU time; the plane is what Media3,
+-     *   Kodi and VLC use for hardware-decoded HDR on SDR displays. A Box R (Mali-G31) shows 4K HDR10 at about 25 fps on
+-     *   the plane, where its Amlogic video layer converts, and 11 fps through the GL vo.
++     *   Kodi and VLC use for hardware-decoded HDR on SDR displays. A Box R (Mali-G31) shows 4K HDR10 at the film's
++     *   24 fps on the plane, where its Amlogic video layer converts, and also through the GL vo now that the cheap tier
++     *   draws in one pass ([needsCheapRenderTier]); in two passes it showed 21 fps there.
+      * - Where the composer can't, SurfaceFlinger composites the HDR layer on the GPU at the display's resolution in
+      *   every frame. On the Google TV Streamer (PowerVR GE9215, API 34, a 4K60 display without HDR) the layer goes to
+      *   client composition, the app's own frames wait seconds for the GPU, and within a minute SurfaceFlinger reports
+@@ -392,6 +393,13 @@ object GpuVoPolicy {
+      * Google TV Streamer's PowerVR GE9215 dropped 118 of 288 frames of a 4K HDR10 remux under bt.2390 (mpv's `auto`)
+      * with the tier's scalers, and 11 under mobius, which keeps in-range colours as they are. The video plane never
+      * scales or tone-maps in GL, so sessions on it are untouched.
++     *
++     * With linear and sigmoid scaling and correct downscaling off as well, the tier is mpv's `fast` profile, and the
++     * renderer draws each frame straight into the window in one pass (dumb mode) instead of through an offscreen
++     * rgba16f texture first. On a Sony TV's Mali-T860 (r28p0, Android 9) no frame drawn through that texture reached
++     * the screen, which showed only the colour mpv clears the window to, while one pass (`gpu-dumb-mode=yes`) showed
++     * the picture. What the three cost: scaling in gamma light, without the sigmoid curve, a small change after
++     * bilinear scalers. A user's shader, deband or scaler still needs the offscreen pass and gets it.
+      */
+     fun needsCheapRenderTier(glVoActive: Boolean, textureNorm16: Boolean): Boolean = glVoActive && !textureNorm16
+ 
+@@ -402,6 +410,9 @@ object GpuVoPolicy {
+         "dscale" to "bilinear",
+         "dither" to "no",
+         "tone-mapping" to "mobius",
++        "correct-downscaling" to "no",
++        "linear-downscaling" to "no",
++        "sigmoid-upscaling" to "no",
+     )
+ 
+     /**
+@@ -415,6 +426,9 @@ object GpuVoPolicy {
+         "dscale" to setOf("hermite"),
+         "dither" to setOf("fruit"),
+         "tone-mapping" to setOf("auto"),
++        "correct-downscaling" to setOf("yes"),
++        "linear-downscaling" to setOf("yes"),
++        "sigmoid-upscaling" to setOf("yes"),
+     )
+ 
+     /** Whether [value] is what mpv reports for [option] by default. */
+diff --git a/platforms/android/lib/src/test/kotlin/com/edde746/mpv/GpuVoPolicyTest.kt b/platforms/android/lib/src/test/kotlin/com/edde746/mpv/GpuVoPolicyTest.kt
+index 9d8d181..22f0598 100644
+--- a/platforms/android/lib/src/test/kotlin/com/edde746/mpv/GpuVoPolicyTest.kt
++++ b/platforms/android/lib/src/test/kotlin/com/edde746/mpv/GpuVoPolicyTest.kt
+@@ -562,6 +562,24 @@ class GpuVoPolicyTest {
+         assertFalse(GpuVoPolicy.isDefaultRenderOption("tone-mapping", "bt.2390"))
+     }
+ 
++    @Test
++    fun theCheapTierLeavesMpvNothingThatNeedsAnOffscreenPass() {
++        // mpv's renderer draws straight into the window only while none of these asks for more (video.c,
++        // check_dumb_mode): mpv's own `fast` profile. A Mali-T860 TV showed no frame drawn through an offscreen
++        // texture first.
++        val onePass = mapOf(
++            "scale" to "bilinear",
++            "cscale" to "bilinear",
++            "dscale" to "bilinear",
++            "correct-downscaling" to "no",
++            "linear-downscaling" to "no",
++            "sigmoid-upscaling" to "no",
++        )
++        for ((option, value) in onePass) assertEquals(option, value, GpuVoPolicy.CHEAP_RENDER_OPTIONS[option])
++        // Each is replaced only while still at mpv's default.
++        for (option in onePass.keys) assertTrue(option, option in GpuVoPolicy.MPV_DEFAULT_RENDER_OPTIONS)
++    }
++
+     // The decode stall watch.
+ 
+     /** Playing, 42 s in, the decoder's last packet at 43.5 s: what a look sees while the file plays on. */
 diff --git a/versions.json b/versions.json
 index 74dd992..f714cca 100644
 --- a/versions.json

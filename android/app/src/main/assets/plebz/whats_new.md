@@ -13,6 +13,24 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.2.3 (Build 1026)
+
+### Startseite
+- In „Weiterschauen“ erscheint „Alles anzeigen“ nur noch, wenn es wirklich mehr Titel gibt.
+
+### Upscaler
+- Ist dein Gerät für den gewählten Upscaler zu langsam, schaltet Plebz ihn ab und sagt es dir.
+- Füllt ein Film den Bildschirm schon aus, bleibt der eingestellte Upscaler aus.
+
+### Behoben
+- Untertitel von Blu-rays sitzen bei Breitbildfilmen wieder unten und sind so groß wie vorgesehen.
+- Auf Fernsehern mit MediaTek-Chip sollen Filme mit Untertiteln nicht mehr ruckeln.
+- TrueHD-Ton kommt bei manchen Filmen zuverlässiger beim Receiver an.
+- Manche Videos im Format VP9 zeigen keine Klötzchen mehr.
+- Detailseiten bei Plex öffnen schneller.
+- Plex-Server mit einem Emoji am Anfang des Namens lassen sich wieder benutzen.
+- Links und Kacheln vom Startbildschirm warten, bis der Server bereit ist.
+
 ## 2.2.2 (Build 1022)
 
 ### Behoben

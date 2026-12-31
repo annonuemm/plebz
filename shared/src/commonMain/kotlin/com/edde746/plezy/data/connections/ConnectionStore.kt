@@ -4,6 +4,7 @@ import com.edde746.plezy.data.LocalData
 import com.edde746.plezy.data.db.Connections
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.model.BackendKind
+import com.edde746.plezy.plex.plexServerName
 import com.edde746.plezy.profiles.mediaBrowser
 import com.edde746.plezy.profiles.plexAccount
 import com.edde746.plezy.profiles.repairMissingDefaults
@@ -128,7 +129,7 @@ class ConnectionStore(localData: LocalData, private val secrets: SecretStore) {
             BackendKind.PLEX -> (stored["servers"] as? JsonArray).orEmpty().mapNotNull { server ->
                 val obj = server as? JsonObject ?: return@mapNotNull null
                 val clientId = obj.stringOrNull("clientIdentifier") ?: return@mapNotNull null
-                clientId to (obj.stringOrNull("name") ?: return@mapNotNull null)
+                clientId to plexServerName(obj)
             }.toMap()
             BackendKind.JELLYFIN, BackendKind.EMBY -> {
                 val machineId = stored.stringOrNull("serverMachineId")

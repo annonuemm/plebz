@@ -57,7 +57,7 @@ class AppLinks internal constructor(private val scope: CoroutineScope) {
     /**
      * Starts delivering links in the app over [servers]: profile switches through [servers]' profiles with
      * [pinPrompt], sessions following the active profile, play links resolved over its servers ([PlayLinkResolver]:
-     * [downloads] for downloaded copies, no wait for a server while [isOffline], the connected Plex catalog
+     * [downloads] for downloaded copies, no wait for a server for a link opened and handled while [isOffline], the connected Plex catalog
      * ([plexCatalog]) for a catalogue link's Plex GUID) and handed to [launch] once the screens are the profile's
      * ([screensFor]), external player returns to [externalPlayerReturn]. A link's profile switch first ends the video
      * playing ([stopPlayback]), so its last progress report goes out as the profile it played for.
@@ -77,6 +77,7 @@ class AppLinks internal constructor(private val scope: CoroutineScope) {
         queue.host = object : LinkProfiles {
             override val profiles: List<Profile> get() = profiles.profiles.value
             override val activeProfileId: String? get() = profiles.active.value?.id
+            override val offline: Boolean get() = isOffline()
 
             override suspend fun switchTo(profile: Profile): Boolean {
                 stopPlayback()
@@ -98,7 +99,7 @@ class AppLinks internal constructor(private val scope: CoroutineScope) {
                 if (profileId != null && session?.profileId == profileId) return@collect
                 session?.let(queue::detach)
                 session = profileId?.takeIf { !profiles.bindState.value.unsettled }?.let { id ->
-                    LinkSession(id) { link ->
+                    LinkSession(id) { link, waitsForServer ->
                         val store = servers.store
                         val plex = plexCatalog()
                         val resolver = PlayLinkResolver(
@@ -118,7 +119,7 @@ class AppLinks internal constructor(private val scope: CoroutineScope) {
                                 downloadedItem = { serverId: ServerId, itemId: String -> downloads.metadata(buildGlobalKey(serverId, itemId)) },
                                 resolvePlexHash = if (plex == null) null else { target -> plex.resolveItemIds(target.kind, target.ids)?.plex },
                             ),
-                            serverWait = if (isOffline()) Duration.ZERO else PlayLinkResolver.SERVER_WAIT,
+                            serverWait = if (waitsForServer) PlayLinkResolver.SERVER_WAIT else Duration.ZERO,
                         )
                         launch(link, resolver)
                     }

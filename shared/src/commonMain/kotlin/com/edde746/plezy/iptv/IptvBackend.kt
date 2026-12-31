@@ -78,7 +78,7 @@ class IptvBackend(val source: IptvSource, override val liveTv: LiveTvSupport) : 
     override suspend fun fetchFolderChildren(folder: MediaItem, libraryId: String?, libraryTitle: String?, onPage: ((List<MediaItem>) -> Unit)?): List<MediaItem> =
         emptyList()
     override suspend fun fetchItem(id: String): MediaItem? = null
-    override suspend fun fetchItemWithOnDeck(id: String, onItemReady: ((MediaItem) -> Unit)?): ItemWithOnDeck = ItemWithOnDeck(null, null)
+    override suspend fun fetchItemWithOnDeck(id: String, backgroundRefresh: Boolean, onItemReady: ((MediaItem) -> Unit)?): ItemWithOnDeck = ItemWithOnDeck(null, null)
     override suspend fun fetchExtras(id: String): List<MediaItem> = emptyList()
     override suspend fun fetchRelatedHubs(id: String, count: Int): List<MediaHub> = emptyList()
     override suspend fun fetchPersonMediaPage(personId: String, start: Int?, size: Int?): LibraryPage<MediaItem> = empty()

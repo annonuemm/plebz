@@ -1155,6 +1155,9 @@ private fun presentMovableButtons(state: PlayerUiState): Set<MovableBarButton> {
  * and tablets) puts the times under the bar, the position at its start and the time left at its end. A live window's
  * has where the window starts on the left and nothing on the right: the bar ends at the live edge. Up and Down on the
  * focused bar go where [onVertical] takes them, unless the remote is scrubbing it.
+ *
+ * [timeline] changes several times a second while the video plays, so each part goes by what it shows of it
+ * ([TimelineParts]): the times are composed again as their text changes, once a second, and the bar moves in drawing alone.
  */
 @Composable
 private fun TimelineRow(
@@ -1172,10 +1175,11 @@ private fun TimelineRow(
     val metrics = rememberPlayerMetrics()
     // Plebz: the islands' times are Plebz 2.x's 14 sp under the bar, flush with its ends.
     val style = if (islands) MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum") else timeStyle()
-    val now by timeline.collectAsState()
+    val parts = remember(timeline) { TimelineParts(timeline.value) }
+    LaunchedEffect(parts) { timeline.collect(parts::show) }
     @Composable
     fun Scrub(modifier: Modifier) = ScrubBar(
-        timeline = now,
+        timeline = parts,
         height = metrics.timeline,
         seekable = seekable,
         live = liveWindow,
@@ -1187,29 +1191,10 @@ private fun TimelineRow(
             .onKeyEvent {
                 val up = it.key == Key.DirectionUp
                 val vertical = up || it.key == Key.DirectionDown
-                it.type == KeyEventType.KeyDown && vertical && now.scrub == null && onVertical(up)
+                it.type == KeyEventType.KeyDown && vertical && parts.scrub == null && onVertical(up)
             },
     )
 
-    @Composable
-    fun Remaining() {
-        if (now.remaining.isEmpty()) return
-        val clock = endsAt && now.finishClock.isNotEmpty()
-        Text(
-            when {
-                // Plebz 2.x's islands spell it out: "−20:51 · Endet um 17:27".
-                clock && islands && now.endsAt.isNotEmpty() -> "${now.remaining} · ${now.endsAt}"
-                clock -> "${now.remaining} · ${now.finishClock}"
-                else -> now.remaining
-            },
-            style = style,
-            color = PlezyColors.OnVideo,
-            maxLines = 1,
-            modifier = Modifier
-                .layoutProbe("player.remaining", reportsFocus = false)
-                .then(if (clock) Modifier.semantics { contentDescription = "${now.remaining}, ${now.endsAt}" } else Modifier),
-        )
-    }
     // Time runs left to right on a timeline in every language: the bar is drawn, hit-tested and keyed that way.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         if (stacked) {
@@ -1217,15 +1202,15 @@ private fun TimelineRow(
                 Scrub(Modifier.fillMaxWidth())
                 if (islands) Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TimeLabel(now.position, style, PlezyColors.OnVideo, "player.position")
-                    Remaining()
+                    TimeLabel({ parts.position }, style, "player.position")
+                    RemainingLabel(parts, endsAt, islands, style)
                 }
             }
         } else {
             Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TimeLabel(now.position, style, PlezyColors.OnVideo, "player.position")
+                TimeLabel({ parts.position }, style, "player.position")
                 Scrub(Modifier.weight(1f))
-                Remaining()
+                RemainingLabel(parts, endsAt, islands, style)
             }
         }
     }
@@ -1237,8 +1222,32 @@ private fun timeStyle(): TextStyle =
     (if (rememberPlayerMetrics().tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge).copy(fontFeatureSettings = "tnum")
 
 @Composable
-private fun TimeLabel(text: String, style: TextStyle, color: Color, probe: String) {
-    Text(text, style = style, color = color, maxLines = 1, modifier = Modifier.layoutProbe(probe, reportsFocus = false))
+private fun TimeLabel(text: () -> String, style: TextStyle, probe: String) {
+    Text(text(), style = style, color = PlezyColors.OnVideo, maxLines = 1, modifier = Modifier.layoutProbe(probe, reportsFocus = false))
+}
+
+/** The time left of [timeline] and, with [endsAt], the clock time the video ends; nothing where no time is left to show. */
+@Composable
+private fun RemainingLabel(timeline: TimelineParts, endsAt: Boolean, islands: Boolean, style: TextStyle) {
+    val remaining = timeline.remaining
+    if (remaining.isEmpty()) return
+    val finishClock = timeline.finishClock
+    val ends = timeline.endsAt
+    val clock = endsAt && finishClock.isNotEmpty()
+    Text(
+        when {
+            // Plebz 2.x's islands spell it out: "−20:51 · Endet um 17:27".
+            clock && islands && ends.isNotEmpty() -> "$remaining · $ends"
+            clock -> "$remaining · $finishClock"
+            else -> remaining
+        },
+        style = style,
+        color = PlezyColors.OnVideo,
+        maxLines = 1,
+        modifier = Modifier
+            .layoutProbe("player.remaining", reportsFocus = false)
+            .then(if (clock) Modifier.semantics { contentDescription = "$remaining, $ends" } else Modifier),
+    )
 }
 
 /**
@@ -1467,6 +1476,87 @@ private val VolumeThumb = 12.dp
 private val VolumeThumbMax = 16.dp
 private val VolumeMarkWidth = 2.dp
 
+/**
+ * The timeline as its row shows it, each part a state of its own: while a video plays the store has a new timeline several
+ * times a second ([show]), and only a part that shows something else composes or draws anything again. The played part
+ * and what was read ahead are whole pixels of the bar ([width]): over a film they grow by one every few seconds.
+ */
+@Stable
+private class TimelineParts(private var now: TimelineState) {
+    var position by mutableStateOf(now.position)
+        private set
+    var remaining by mutableStateOf(now.remaining)
+        private set
+    var finishClock by mutableStateOf(now.finishClock)
+        private set
+    var endsAt by mutableStateOf(now.endsAt)
+        private set
+    var scrub by mutableStateOf(now.scrub)
+        private set
+    var hover by mutableStateOf(now.hover)
+        private set
+    var chapters by mutableStateOf(now.chapters)
+        private set
+
+    /** What a screen reader is told: while the video plays the progress moves on with the time it says. */
+    var positionLabel by mutableStateOf(now.positionLabel)
+        private set
+    var progress by mutableFloatStateOf(now.scrub?.progress ?: now.progress)
+        private set
+
+    /** The parts of the bar to draw as played and as read ahead, 0 to 1. */
+    var played by mutableFloatStateOf(0f)
+        private set
+    var buffered by mutableFloatStateOf(0f)
+        private set
+
+    /** The played part moves on by itself ([TimelineState.motion]), and how often it is looked at then ([timelineTickMillis]). */
+    var moving by mutableStateOf(now.motion != null)
+        private set
+    var tickMillis by mutableLongStateOf(TIMELINE_TICK_MAX_MS)
+        private set
+
+    /** The bar's width in pixels, 0 before it is laid out. */
+    var width = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            show(now)
+        }
+
+    init {
+        show(now)
+    }
+
+    fun show(next: TimelineState) {
+        now = next
+        position = next.position
+        remaining = next.remaining
+        finishClock = next.finishClock
+        endsAt = next.endsAt
+        scrub = next.scrub
+        hover = next.hover
+        chapters = next.chapters
+        val motion = next.motion
+        if (motion == null || next.positionLabel != positionLabel) progress = next.scrub?.progress ?: next.progress
+        positionLabel = next.positionLabel
+        buffered = whole(next.buffered)
+        moving = motion != null
+        tickMillis = timelineTickMillis(next.durationSeconds, motion?.speed ?: 0.0, width)
+        move()
+    }
+
+    /** The played part as of now: it moves on between the store's reports ([TimelineState.progressNow]). */
+    fun move() {
+        played = whole(now.scrub?.progress ?: now.progressNow())
+    }
+
+    private fun whole(fraction: Float): Float {
+        val within = fraction.coerceIn(0f, 1f)
+        return if (width > 0) (within * width).roundToInt() / width.toFloat() else within
+    }
+}
+
 /** How far a screen reader's increase or decrease on the timeline seeks. */
 private const val ACCESSIBLE_SEEK_SECONDS = 10.0
 
@@ -1479,11 +1569,12 @@ private const val ACCESSIBLE_SEEK_SECONDS = 10.0
  * area reaches half the largest thumb past each end. Focusable while [seekable], so the keys can scrub while it has
  * focus; focus (while focus shows) thickens the bar and haloes the thumb. While the video plays the played part and the
  * thumb move on between the store's reports ([TimelineState.progressNow]): at each frame under the wave, else as each
- * pixel is reached ([timelineTickMillis]); only drawing and placing them read it, so nothing is composed again for it.
+ * pixel is reached ([timelineTickMillis]); only drawing and placing them read it, so neither a report nor the time in
+ * between composes anything again.
  */
 @Composable
 private fun ScrubBar(
-    timeline: TimelineState,
+    timeline: TimelineParts,
     height: Dp,
     seekable: Boolean,
     live: Boolean,
@@ -1498,21 +1589,15 @@ private fun ScrubBar(
     val focusedRaw by interaction.collectIsFocusedAsState()
     val focused = focusedRaw && isFocusVisible()
     val scrub = timeline.scrub
-    val progress = scrub?.progress ?: timeline.progress
-    val motion = timeline.motion
+    // The wave's clock: only a running wave writes it.
     val frame = remember { mutableLongStateOf(0L) }
-
-    /** The played fraction for the frame being drawn. */
-    fun played(): Float {
-        frame.longValue
-        return (scrub?.progress ?: timeline.progressNow()).coerceIn(0f, 1f)
-    }
     val active = scrub != null || hovered || focused
     val reach = ScrubThumbFocused / 2
     BoxWithConstraints(
         modifier
             .height(height)
             .semantics {
+                val progress = timeline.progress
                 contentDescription = T.player.timeline
                 progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
                 stateDescription = timeline.positionLabel
@@ -1583,13 +1668,15 @@ private fun ScrubBar(
                     }
                 }
             }
-            .padding(horizontal = reach),
+            .padding(horizontal = reach)
+            .onSizeChanged { timeline.width = it.width },
         contentAlignment = Alignment.CenterStart,
     ) {
         // Plebz: the islands draw Plebz 2.x's flat bar (below); the wavy line stays for Plezy's own TV layout.
         val cleanWavy = !islands && plebzTvArrangement && LocalWindowLayout.current.formFactor == FormFactor.TV
         val signalAccent = LocalPlebzSignalAccent.current
-        val isActivelyPlaying = motion != null && scrub == null && effectMillis(1) > 0
+        val moving = timeline.moving
+        val isActivelyPlaying = moving && scrub == null && effectMillis(1) > 0
         val waveStrength by animateFloatAsState(
             targetValue = if (cleanWavy && isActivelyPlaying) 1f else 0f,
             animationSpec = tween(effectMillis(260)),
@@ -1599,16 +1686,14 @@ private fun ScrubBar(
         // has moved a pixel (a film's bar moves a fraction of one a second), at most once a second: each of the box's
         // frames drew the controls' scrim over the whole screen anew.
         val waving = cleanWavy && isActivelyPlaying
-        val barPixels = constraints.maxWidth
-        LaunchedEffect(motion, waving, barPixels, timeline.durationSeconds) {
-            if (motion == null) return@LaunchedEffect
-            if (waving) {
-                while (true) withFrameNanos { frame.longValue = it }
-            } else {
-                val step = timelineTickMillis(timeline.durationSeconds, motion.speed, barPixels)
-                while (true) {
-                    delay(step)
-                    withFrameNanos { frame.longValue = it }
+        val tick = timeline.tickMillis
+        LaunchedEffect(timeline, moving, waving, tick) {
+            if (!moving) return@LaunchedEffect
+            while (true) {
+                if (!waving) delay(tick)
+                withFrameNanos {
+                    if (waving) frame.longValue = it
+                    timeline.move()
                 }
             }
         }
@@ -1620,8 +1705,8 @@ private fun ScrubBar(
         val chapters = timeline.chapters
         if (islands) {
             IslandBar(
-                played = ::played,
-                buffered = timeline.buffered,
+                played = { timeline.played },
+                buffered = { timeline.buffered },
                 chapters = chapters,
                 // A live window's bar in the accent, as Plebz 2.x's live bar; a video's in white.
                 fill = if (live) signalAccent else PlezyColors.OnVideo,
@@ -1636,9 +1721,9 @@ private fun ScrubBar(
             val trackH = barHeight.toPx()
             val trackTop = midY - trackH / 2f
             val radius = CornerRadius(trackH / 2)
-            val playedX = size.width * played()
+            val playedX = size.width * timeline.played
             drawRoundRect(PlezyColors.ProgressTrack, topLeft = Offset(0f, trackTop), size = Size(size.width, trackH), cornerRadius = radius)
-            drawRoundRect(PlezyColors.ProgressTrack, topLeft = Offset(0f, trackTop), size = Size(size.width * timeline.buffered.coerceIn(0f, 1f), trackH), cornerRadius = radius)
+            drawRoundRect(PlezyColors.ProgressTrack, topLeft = Offset(0f, trackTop), size = Size(size.width * timeline.buffered, trackH), cornerRadius = radius)
             if (cleanWavy) {
                 // Plebz: M3 Expressive wavy progress line in the user's chosen signal accent while playing; smoothly
                 // flattens into a crisp straight bar when paused or scrubbing.
@@ -1689,14 +1774,14 @@ private fun ScrubBar(
                 val haloH = handleHeight + 8.dp
                 Box(
                     Modifier
-                        .graphicsLayer { translationX = maxWidth.toPx() * played() - (haloW / 2).toPx() }
+                        .graphicsLayer { translationX = maxWidth.toPx() * timeline.played - (haloW / 2).toPx() }
                         .size(width = haloW, height = haloH)
                         .background(PlezyColors.OnVideo.copy(alpha = 0.22f), CircleShape),
                 )
             }
             Box(
                 Modifier
-                    .graphicsLayer { translationX = maxWidth.toPx() * played() - (handleWidth / 2).toPx() }
+                    .graphicsLayer { translationX = maxWidth.toPx() * timeline.played - (handleWidth / 2).toPx() }
                     .size(width = handleWidth, height = handleHeight)
                     .background(PlezyColors.OnVideo, CircleShape),
             )
@@ -1709,16 +1794,15 @@ private fun ScrubBar(
             // Focus (scrubbing with the keys) haloes the thumb, hugging it.
             if (focused) {
                 val halo = thumb + 12.dp
-                Box(Modifier.graphicsLayer { translationX = maxWidth.toPx() * played() - (halo / 2).toPx() }.size(halo).background(PlezyColors.OnVideo.copy(alpha = 0.24f), CircleShape))
+                Box(Modifier.graphicsLayer { translationX = maxWidth.toPx() * timeline.played - (halo / 2).toPx() }.size(halo).background(PlezyColors.OnVideo.copy(alpha = 0.24f), CircleShape))
             }
-            Box(Modifier.graphicsLayer { translationX = maxWidth.toPx() * played() - (thumb / 2).toPx() }.size(thumb).background(PlezyColors.OnVideo, CircleShape))
+            Box(Modifier.graphicsLayer { translationX = maxWidth.toPx() * timeline.played - (thumb / 2).toPx() }.size(thumb).background(PlezyColors.OnVideo, CircleShape))
         }
         (scrub ?: timeline.hover)?.let { tip -> ScrubBubble(tip, anchorX = maxWidth * tip.progress.coerceIn(0f, 1f), maxWidth = maxWidth) }
     }
     // A bar that goes (the controls hiding) takes its hover with it.
-    val hovering by rememberUpdatedState(timeline.hover != null)
-    DisposableEffect(Unit) {
-        onDispose { if (hovering) onCommand(PlayerCommand.HoverTimeline(null)) }
+    DisposableEffect(timeline) {
+        onDispose { if (timeline.hover != null) onCommand(PlayerCommand.HoverTimeline(null)) }
     }
 }
 
@@ -1729,12 +1813,12 @@ private fun ScrubBar(
  * none otherwise.
  */
 @Composable
-private fun IslandBar(played: () -> Float, buffered: Float, chapters: List<Float>, fill: Color, knob: Boolean, width: Dp) {
+private fun IslandBar(played: () -> Float, buffered: () -> Float, chapters: List<Float>, fill: Color, knob: Boolean, width: Dp) {
     Canvas(Modifier.fillMaxWidth().height(IslandBarHeight)) {
         val h = size.height
         val radius = CornerRadius(h / 2)
         drawRoundRect(Color.White.copy(alpha = 0.3f), size = Size(size.width, h), cornerRadius = radius)
-        val bufferedX = size.width * buffered.coerceIn(0f, 1f)
+        val bufferedX = size.width * buffered()
         if (bufferedX > 0f) drawRoundRect(Color.White.copy(alpha = 0.18f), size = Size(bufferedX, h), cornerRadius = radius)
         val playedX = size.width * played()
         if (playedX > 0f) drawRoundRect(fill, size = Size(playedX.coerceAtLeast(h), h), cornerRadius = radius)

@@ -453,7 +453,10 @@ class MultiServerManager(
         plexAccountByServer[serverId] = PlexAccountRef(account.accountId, user)
         plexServers[serverId] = server
         if (scope != null) plexScopeByServer[serverId] = scope
-        (clients[serverId] as? PlexServerClient)?.bindPlexTvUser(user)
+        (clients[serverId] as? PlexServerClient)?.let {
+            it.bindPlexTvUser(user)
+            it.serverName = server.name
+        }
     }
 
     /**

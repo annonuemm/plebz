@@ -1,6 +1,7 @@
 package com.edde746.plezy
 
 import android.content.Context
+import android.os.Build
 import com.edde746.plezy.data.settings.DeviceSettings
 import com.edde746.plezy.log.Log
 import com.edde746.plezy.net.trustedRootsFile
@@ -139,8 +140,11 @@ class PlezyMpvEngine private constructor(
             logLevel = MpvStartup.logLevel(settings.debugLogging)
             // Plebz: apply Live-Puffer startup properties for Live TV engines; VOD engines reconnect a hung stream after
             // 15 s (MpvStartup.vodUserConfig). On a TV both send decoded sound as 16-bit PCM (MpvStartup.TV_PCM_OUTPUT) and size
-            // subtitles by the screen (MpvStartup.TV_SUBTITLE_SIZE).
-            userConfig = if (live) MpvStartup.liveUserConfig(settings, dolbyDigital, tv) else MpvStartup.vodUserConfig(settings, dolbyDigital, tv)
+            // subtitles by the screen (MpvStartup.TV_SUBTITLE_SIZE); a MediaTek one draws them only as they change
+            // (MpvStartup.MEDIATEK_SUBTITLES).
+            val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER.takeUnless { it == Build.UNKNOWN } else null
+            val mediatek = MpvStartup.isMediatek(soc, Build.HARDWARE)
+            userConfig = if (live) MpvStartup.liveUserConfig(settings, dolbyDigital, tv, mediatek) else MpvStartup.vodUserConfig(settings, dolbyDigital, tv, mediatek)
             log = MpvLog.engine
             this.events = events
         }

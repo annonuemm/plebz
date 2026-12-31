@@ -512,6 +512,7 @@ internal class PlaybackController(
             (session as? PlaybackSession)?.engine ?: playback.engine, session, host, graph.playerPreferences, config, playbackScope,
             shaderFiles = platform.shaderFiles, importsShaders = platform.hasFileDialogs, ambientLighting = ambientLighting,
             fullscreen = platform.isFullscreen, ownsFullscreen = ownsFullscreen && platform.isFullscreen,
+            upscalerLimits = graph.upscalerLimits,
         )
         store.quiet = openAsPreview
         val controls = playback.mediaControls?.let { MediaControls(store, session, it, playbackScope) }

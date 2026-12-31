@@ -203,6 +203,8 @@ class PlayerStore(
     fullscreen: Boolean = false,
     /** That fullscreen is the player's: the playback this one replaced (the next episode) owned it. */
     ownsFullscreen: Boolean = false,
+    /** Plebz: the shaders this device was too slow for, known to every player. */
+    private val upscalerLimits: PlebzUpscalerLimits = PlebzUpscalerLimits(),
 ) {
     private val scope = parentScope.childScope()
     private val keymap = Keymap.forProfile(config.profile)
@@ -365,7 +367,18 @@ class PlayerStore(
     /** The files the engine was last given, and the job resolving their paths. */
     private var appliedShaderFiles = emptyList<ShaderFile>()
     private var shaderJob: Job? = null
-    /** Whether the engine reads its stats ([PlayerEngine.setStatsWanted]): while the playback info reads them. */
+    /**
+     * Plebz: the preset the viewer picked in this player, which runs on a film of the window's size too, and whether they
+     * picked it knowing that the device is too slow for it: then it stays.
+     */
+    private var pickedShader: ShaderPreset? = null
+    private var insistedShader: ShaderPreset? = null
+    /** Plebz: the window in pixels ([onWindowSize]), and the watch over the shader running ([watchUpscaler]). */
+    private var windowSize: Pair<Int, Int>? = upscalerLimits.window
+    private var upscalerWatch: PlebzUpscalerWatch? = null
+    private var watchedUpscaler: Pair<ShaderPreset, PlebzVideoSize>? = null
+    private val watchStart = timeSource.markNow()
+    /** Whether the engine reads its stats ([PlayerEngine.setStatsWanted]): while the playback info or [watchUpscaler] reads them. */
     private var statsWanted = false
     /** The playback info is on ([PlayerChoices.showPlaybackInfo], [PlayerCommand.ToggleInfo]) and its auto-hide. */
     private var infoShown = false
@@ -461,7 +474,7 @@ class PlayerStore(
     private var advancedInPictureInPicture: Long? = null
     private val skip = SkipPrompt(scope, timeSource, onTimer = { update {} }, onTick = ::onSkipTick)
 
-    /** Rebuilds the timeline every [LIVE_TICK] while a live window shows ([rewindWindow]): the edge moves on. */
+    /** Publishes the position every [LIVE_TICK] while a live window shows ([rewindWindow]): the edge moves on. */
     private var liveTick: Job? = null
 
     /** The seek badge ([registerSkipBadge]): showing, its direction and the seconds summed, its restarts so far. */
@@ -521,8 +534,15 @@ class PlayerStore(
     private val subtitleItems = Memo<TrackKey, List<TrackItem>> { TrackLabels.items(it.tracks, TrackKind.SUBTITLE, it.selected, it.second, it.locale) }
     private val moreSubtitles = Memo<MoreKey, List<SubtitleLanguage>> { MoreSubtitles.languages(it.subtitles, it.tracks, it.locale) }
     private val customSpeed = Memo<Pair<Double, String>, SpeedControl> { PlayerStates.customSpeed(it.first) }
+    private val subtitleDelayState = Memo<Pair<Double, String>, DelayState> { PlayerStates.delay(TrackKind.SUBTITLE, it.first, config) }
+    private val audioDelayState = Memo<Pair<Double, String>, DelayState> { PlayerStates.delay(TrackKind.AUDIO, it.first, config) }
+    private val volumeState = Memo<VolumeKey, VolumeState> { PlayerStates.volume(it.volume, it.muted, it.maxPercent) }
+    private val videoFit = Memo<Pair<VideoFit, String>, PlayerOption> { PlayerOptions.videoFit(it.first) }
+    private val infoLists = Memo<Pair<SessionInfo, String>, InfoLists> { InfoLists(it.first) }
     private val chapterMarks = Memo<Pair<List<Chapter>, Double>, List<Float>> { PlayerStates.chapterMarks(it.first, it.second) }
     private val skipSegments = Memo<Pair<List<Chapter>, Double>, List<SkipSegment>> { SkipSegments.of(it.first, it.second) }
+    private val finishText = Memo<MinuteKey, FinishClock> { clockTime(it).let { time -> FinishClock(time, T.videoControls.endsAt(time)) } }
+    private val airedText = Memo<MinuteKey, String>(::clockTime)
     private val options = Memo<PlayerOptions.Values, List<PlayerOption>> { PlayerOptions.build(it) }
     private val audioOptions = Memo<PlayerOptions.AudioValues, List<PlayerOption>> { PlayerOptions.audio(it) }
 
@@ -532,6 +552,8 @@ class PlayerStore(
         SubtitleSearch.languages(code, locale) { PlayerCommand.SearchSubtitles(it, title, now = true) }
     }
 
+    /** What [state] was last built with of [passing]. */
+    private var shownPassing: Passing? = null
     private val mutableState = MutableStateFlow(buildState())
     val state: StateFlow<PlayerUiState> = mutableState.asStateFlow()
 
@@ -539,7 +561,9 @@ class PlayerStore(
 
     /**
      * The timeline as the controls draw it, a scrub's preview included: a new value each time the engine reports the
-     * position or the cache moved, several times a second while the video plays, where [state] stays as it is.
+     * position or the cache moved, several times a second while the video plays, where [state] stays as it is. While
+     * the controls are hidden and nothing collects it, those reports leave it as it was; the controls come up with it
+     * built anew. [playhead] has the position at any time.
      */
     val timeline: StateFlow<TimelineState> = mutableTimeline.asStateFlow()
 
@@ -559,6 +583,11 @@ class PlayerStore(
         }
     private var quietPublish: Job? = null
 
+    private val mutablePlayhead = MutableStateFlow(buildPlayhead())
+
+    /** Where the playback is, controls or not: what isn't drawn (the OS's controls, a cast sender) goes by it. */
+    val playhead: StateFlow<Playhead> = mutablePlayhead.asStateFlow()
+
     private val mutableUserPauses = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
@@ -577,7 +606,7 @@ class PlayerStore(
         scope.launch {
             while (true) {
                 delay((MINUTE_MILLIS - clock.now().toEpochMilliseconds() % MINUTE_MILLIS).milliseconds)
-                if (!quiet) mutableTimeline.value = buildTimeline()
+                if (!quiet) publishTimeline()
             }
         }
     }
@@ -1572,13 +1601,16 @@ class PlayerStore(
             PlayerCommand.ResetZoom -> setZoom(1.0)
             is PlayerCommand.SetShaderPreset -> if (shaderFiles != null) update {
                 shader = runnable(ShaderPreset.of(command.id, customShaders))
+                onShaderPicked()
                 if (shader != ShaderPreset.Off) ambientLighting?.offForShader()
                 savedShader = shader.id
                 preferences.setShaderPreset(info.item, shader.id)
                 closePage(PlayerMenu.SHADERS)
             }
             PlayerCommand.ToggleShaders -> if (shaderFiles != null) update {
-                shader = ShaderPreset.toggled(shader, runnable(ShaderPreset.of(savedShader, customShaders)), ShaderPreset.available(shaderFiles.renderer, customShaders))
+                // Plebz: one that rests ([runningShader]) counts as off.
+                shader = ShaderPreset.toggled(runningShader(), runnable(ShaderPreset.of(savedShader, customShaders)), ShaderPreset.available(shaderFiles.renderer, customShaders))
+                onShaderPicked()
                 if (shader != ShaderPreset.Off) {
                     savedShader = shader.id
                     preferences.setShaderPreset(info.item, shader.id)
@@ -2169,6 +2201,7 @@ class PlayerStore(
             update {
                 customShaders = customShaders + custom
                 shader = ShaderPreset.Custom(custom)
+                onShaderPicked()
                 ambientLighting?.offForShader()
                 savedShader = custom.id
                 preferences.addCustomShader(info.item, custom)
@@ -2182,6 +2215,84 @@ class PlayerStore(
     private fun runnable(preset: ShaderPreset): ShaderPreset {
         val renderer = shaderFiles?.renderer ?: return ShaderPreset.Off
         return if (preset.runsOn(renderer)) preset else ShaderPreset.Off
+    }
+
+    /** Plebz: the viewer chose [shader] (or off) themselves. */
+    private fun onShaderPicked() {
+        val size = videoSize()
+        pickedShader = shader
+        insistedShader = shader.takeIf { size != null && upscalerLimits.tooSlow(it, size) }
+    }
+
+    /**
+     * Plebz: the preset that runs: [shader], unless this device was too slow for it, or an upscaler finds a film already
+     * as large as the window ([PlebzVideoSize.fills]; an imported shader may do something else than enlarge).
+     */
+    private fun runningShader(): ShaderPreset {
+        val preset = shader
+        if (preset == ShaderPreset.Off || preset == insistedShader) return preset
+        val size = videoSize() ?: return preset
+        val window = windowSize
+        val rests = upscalerLimits.tooSlow(preset, size) ||
+            (preset !is ShaderPreset.Custom && preset != pickedShader && window != null && size.fills(window))
+        return if (rests) ShaderPreset.Off else preset
+    }
+
+    /** Plebz: the video's size: as it plays, before its first frame as the server has it (null while it converts it). */
+    private fun videoSize(): PlebzVideoSize? {
+        engineState.video?.let { video ->
+            val turned = video.rotation % 180 == 90
+            return PlebzVideoSize(if (turned) video.height else video.width, if (turned) video.width else video.height, video.fps)
+        }
+        val version = info.item?.mediaVersions?.getOrNull(info.versionIndex)?.takeUnless { info.transcoding } ?: return null
+        return PlebzVideoSize(version.width ?: return null, version.height ?: return null, fps = null)
+    }
+
+    /** Plebz: the window the player is in, in pixels; a picture-in-picture window's doesn't count. */
+    fun onWindowSize(width: Int, height: Int) {
+        val size = width to height
+        if (pictureInPicture || size == windowSize) return
+        upscalerLimits.window = size
+        update { windowSize = size }
+    }
+
+    /**
+     * Plebz: the engine reads its stats for the watch: a shader runs that the viewer doesn't insist on, and the device
+     * hasn't shown yet that it keeps up. A new preset or another video is watched anew.
+     */
+    private fun watchesUpscaler(): Boolean {
+        val running = runningShader()
+        val size = engineState.video?.let { videoSize() }
+        if (shaderFiles == null || running == ShaderPreset.Off || running == insistedShader || size == null || !engineState.loaded) {
+            upscalerWatch = null
+            watchedUpscaler = null
+            return false
+        }
+        val key = running to size
+        if (key != watchedUpscaler) {
+            watchedUpscaler = key
+            upscalerWatch = PlebzUpscalerWatch()
+        }
+        return upscalerWatch?.done == false
+    }
+
+    /** Plebz: a stats reading came: a shader the device doesn't keep up with goes off, and says so. */
+    private fun watchUpscaler(old: EngineState, new: EngineState) {
+        val watch = upscalerWatch ?: return
+        val (preset, size) = watchedUpscaler ?: return
+        val disturbed = new.paused || new.buffering || new.eof || pendingSeek != null || new.speed > 1.0 ||
+            new.playbackRestarts != old.playbackRestarts || !visible || pictureInPicture
+        if (disturbed) return watch.disturb()
+        val stats = new.stats?.takeIf { it !== old.stats } ?: return
+        val dropped = stats.droppedFrames ?: return
+        val fps = size.fps?.takeIf { it > 0 } ?: return
+        val before = watch.lastShare
+        val tooSlow = watch.tooSlow(watchStart.elapsedNow(), dropped, fps, stats.displayRefreshRate)
+        watch.lastShare?.takeIf { it != before }?.let { Log.i(TAG) { "${preset.id} at ${size.width}x${size.height}, $fps fps: ${(it * 100).roundToInt()} % of the frames dropped" } }
+        if (!tooSlow) return
+        Log.i(TAG) { "Too slow for ${preset.id} at ${size.width}x${size.height}, $fps fps: off" }
+        upscalerLimits.note(preset, size)
+        showOsd(T.plebzPlayer.upscalerTooSlow)
     }
 
     /** The Shaders page imports: the device has file dialogs and runs shaders (every renderer runs imported ones). */
@@ -2434,8 +2545,9 @@ class PlayerStore(
         secondSubtitleTrack.resolve(TrackChoice(engineState.tracks.firstOrNull { it.kind == TrackKind.SUBTITLE && it.secondary }?.id)).id
 
     /** The chapters: the server's ([SessionInfo.chapters]) when it lists them, else the engine's. */
-    private fun chapters(): List<Chapter> =
-        info.chapters?.map { Chapter(it.title, it.startSeconds) } ?: engineState.chapters
+    private fun chapters(): List<Chapter> = lists().chapters ?: engineState.chapters
+
+    private fun lists(): InfoLists = infoLists(info to T.locale)
 
     /** The chapter playing at [position]: the last that starts at or before it, -1 before the first. */
     private fun chapterAt(chapters: List<Chapter>, position: Double): Int =
@@ -3296,15 +3408,58 @@ class PlayerStore(
 
     private fun onEngineState(new: EngineState) {
         val old = engineState
-        applyEngineState(old, new)
+        val played = old.copy(
+            positionSeconds = new.positionSeconds,
+            cacheStartSeconds = new.cacheStartSeconds,
+            cacheEndSeconds = new.cacheEndSeconds,
+            inputBytes = new.inputBytes,
+        )
+        // A seek on its way may land with this report, and what waited for it goes on. Plebz: as do subtitles borrowed
+        // for a skip back ([followReplay]), which end at a position.
+        if (new == played && pendingSeek == null && replayFrom == null) onPlayed(new) else applyEngineState(old, new)
         // After the state is published: the room may answer with commands.
         watchAdapter.onEngineState(old, new)
+    }
+
+    /**
+     * The video played on or the engine read ahead, and nothing else changed, several times a second: the prompts
+     * follow the position, and only what it moves is published ([passing]); the timeline while it is drawn.
+     */
+    private fun onPlayed(new: EngineState) {
+        val moved = new.positionSeconds != engineState.positionSeconds
+        engineState = new
+        if (moved) {
+            val cardOpen = endCardOpen
+            evaluateSkip()
+            evaluateUpNext()
+            // Plebz: the end card came or went, and the controls with it.
+            if (endCardOpen != cardOpen) return update {}
+        }
+        publishPosition()
+    }
+
+    /** Publishes what goes by the position, or changes without the store being told ([passing]), and nothing else. */
+    private fun publishPosition() {
+        if (quiet) return publishQuietly()
+        if (passing() != shownPassing) mutableState.value = buildState()
+        mutablePlayhead.value = buildPlayhead()
+        publishTimeline()
+    }
+
+    /** Publishes [timeline] while it is drawn; else its motion alone goes on, for the controls to come up with it. */
+    private fun publishTimeline() {
+        if (controlsVisible() || mutableTimeline.subscriptionCount.value > 0) {
+            mutableTimeline.value = buildTimeline()
+        } else {
+            motion = playheadMotion(displayPosition())
+        }
     }
 
     private fun applyEngineState(old: EngineState, new: EngineState) = update {
         engineState = new
         if (new.buffering != old.buffering) followBuffering(new.buffering)
         if (old.stats == null && new.stats != null) playbackInfo.statsArrived()
+        watchUpscaler(old, new)
         // A file's first frame: ambient lighting's stored setting comes back at the first one.
         if (old.playbackRestarts == 0 && new.playbackRestarts > 0 && ambientLighting?.onFirstFrame() == true) onAmbientLightingOn()
         paused.onReport(old.paused, new.paused)
@@ -3328,9 +3483,7 @@ class PlayerStore(
             }
         }
         if (new.audioDevices != old.audioDevices) applyKeptOutput()
-        pendingSeek?.let { target ->
-            if (abs(playedPosition() - target) < settledSeconds()) clearPendingSeek()
-        }
+        settlePendingSeek()
         subtitleSeekRestarts?.let { restarts ->
             if (new.playbackRestarts > restarts) {
                 subtitleSeekRestarts = null
@@ -3394,7 +3547,7 @@ class PlayerStore(
             liveTick = scope.launch {
                 while (true) {
                     delay(LIVE_TICK)
-                    update {}
+                    publishPosition()
                 }
             }
         }
@@ -3412,6 +3565,12 @@ class PlayerStore(
      */
     private fun settledSeconds(): Double = SEEK_SETTLED_SECONDS + (rewindWindow()?.segmentSeconds ?: 0.0)
 
+    /** The engine reports the position a seek is waiting for: the seek landed. */
+    private fun settlePendingSeek() {
+        val target = pendingSeek ?: return
+        if (abs(playedPosition() - target) < settledSeconds()) clearPendingSeek()
+    }
+
     private fun clearPendingSeek() {
         pendingSeek = null
         pendingSeekJob?.cancel()
@@ -3425,7 +3584,7 @@ class PlayerStore(
     // State
 
     /**
-     * Applies [block] and publishes the new state and timeline. A pin that goes away (resumed, menu closed, loaded)
+     * Applies [block] and publishes the new state, timeline and playhead. A pin that goes away (resumed, menu closed, loaded)
      * shows the controls with a fresh auto-hide timer, so they don't vanish the moment the user acts.
      */
     private inline fun update(block: () -> Unit) {
@@ -3435,18 +3594,22 @@ class PlayerStore(
         evaluateUpNext()
         liftSubtitles()
         applyOptions()
-        if (!quiet) return publish()
-        if (quietPublish?.isActive != true) {
-            quietPublish = scope.launch {
-                delay(QUIET_PUBLISH)
-                publish()
-            }
+        if (quiet) publishQuietly() else publish()
+    }
+
+    /** Plebz: publishes within [QUIET_PUBLISH], once for all that changes until then ([quiet]). */
+    private fun publishQuietly() {
+        if (quietPublish?.isActive == true) return
+        quietPublish = scope.launch {
+            delay(QUIET_PUBLISH)
+            publish()
         }
     }
 
     private fun publish() {
         mutableState.value = buildState()
         mutableTimeline.value = buildTimeline()
+        mutablePlayhead.value = buildPlayhead()
     }
 
     /** Subtitles above the bottom controls while they show, back in place once they hide or the error takes them. */
@@ -3477,7 +3640,8 @@ class PlayerStore(
             engine.setAudioChannels(channels, downmix)
         }
         playbackInfo.update(infoShown, infoAutoHide, controlsVisible(), visible && !pictureInPicture)
-        val wanted = playbackInfo.polling
+        val watches = watchesUpscaler()
+        val wanted = playbackInfo.polling || watches
         if (wanted != statsWanted) {
             statsWanted = wanted
             engine.setStatsWanted(wanted)
@@ -3491,7 +3655,7 @@ class PlayerStore(
      */
     private fun applyShaders() {
         val files = shaderFiles ?: return
-        val wanted = shader.files(engineState.video?.dynamicRange)
+        val wanted = runningShader().files(engineState.video?.dynamicRange)
         if (wanted == appliedShaderFiles) return
         appliedShaderFiles = wanted
         shaderJob?.cancel()
@@ -3509,6 +3673,25 @@ class PlayerStore(
         }
     }
 
+    /**
+     * What [state] has that changes with no [update] of its own: what the position decides, the language, and ambient
+     * lighting, which goes off by itself where its shader can't be written.
+     */
+    private fun passing(): Passing {
+        val chapters = chapters()
+        val position = displayPosition()
+        return Passing(
+            chapter = chapterAt(chapters, position),
+            previousChapter = previousChapterIndex(chapters, position),
+            nextChapter = nextChapterIndex(chapters, position),
+            previousRestarts = shouldRestartBeforePreviousItem(position),
+            prompt = prompt(),
+            endCard = endCardUi(),
+            ambientLighting = ambientLighting?.enabled,
+            locale = T.locale,
+        )
+    }
+
     private fun buildState(): PlayerUiState {
         val locale = T.locale
         val status = status()
@@ -3519,11 +3702,11 @@ class PlayerStore(
         val next = info.nextEpisode
         val more = moreSubtitles(MoreKey(info.moreSubtitles, engineState.tracks, locale))
         val window = rewindWindow()
-        val versions = PlayerStates.versions(info)
-        val chapterList = chapters()
-        val at = displayPosition()
+        val lists = lists()
+        val versions = lists.versions
+        val passing = passing().also { shownPassing = it }
         val chapterItems = chapterItems(
-            ChapterKey(chapterList, info.chapters?.map { it.imageUrl }.orEmpty(), chapterAt(chapterList, at), canSeek = watchUi?.canControl != false, locale),
+            ChapterKey(chapters(), lists.chapterImages, passing.chapter, canSeek = watchUi?.canControl != false, locale),
         )
         return PlayerUiState(
             versions = versions,
@@ -3569,10 +3752,10 @@ class PlayerStore(
             subtitleLanguage = if (menu == PlayerMenu.SUBTITLE_LANGUAGE) more.firstOrNull { it.key == subtitleLanguage } else null,
             customSpeed = customSpeed(currentSpeed to locale),
             speedLabel = PlayerText.speed(currentSpeed),
-            subtitleDelay = PlayerStates.delay(TrackKind.SUBTITLE, subtitleDelay.resolve(engineState.subtitleDelaySeconds), config),
-            audioDelay = PlayerStates.delay(TrackKind.AUDIO, audioDelay.resolve(engineState.audioDelaySeconds), config),
-            volume = PlayerStates.volume(volume.resolve(engineState.volume), muted.resolve(engineState.muted), maxVolume),
-            episodes = PlayerStates.episodeButtons(info, canChange = watchUi?.canChangeEpisode != false, positionSeconds = displayPosition()),
+            subtitleDelay = subtitleDelayState(subtitleDelay.resolve(engineState.subtitleDelaySeconds) to locale),
+            audioDelay = audioDelayState(audioDelay.resolve(engineState.audioDelaySeconds) to locale),
+            volume = volumeState(VolumeKey(volume.resolve(engineState.volume), muted.resolve(engineState.muted), maxVolume, locale)),
+            episodes = PlayerStates.episodeButtons(info, canChange = watchUi?.canChangeEpisode != false, pastStart = passing.previousRestarts),
             options = options(
                 PlayerOptions.Values(
                     fit = fit,
@@ -3586,7 +3769,7 @@ class PlayerStore(
                     endStyle = info.endStyle.takeIf { !info.live && !info.trailer && info.item != null },
                     locale = locale,
                     watch = watchUi,
-                    shader = shader.takeIf { shaderFiles != null },
+                    shader = runningShader().takeIf { shaderFiles != null },
                     shaders = shaderFiles?.let { ShaderPreset.available(it.renderer, customShaders) }.orEmpty(),
                     importsShaders = importsCustomShaders(),
                     speed = currentSpeed.takeIf { !info.live && watchUi?.canControl != false },
@@ -3597,7 +3780,7 @@ class PlayerStore(
                     liveVariantLabels = info.liveVariantLabels,
                     fileInfo = info.fileInfo && !info.live,
                     playbackInfo = infoShown,
-                    ambientLighting = ambientLighting?.enabled,
+                    ambientLighting = passing.ambientLighting,
                     hdr = (hdrRequest ?: hdr).takeIf { engine.features.hdrControl && hdrOutput != null },
                     sdrVideo = engineState.video?.dynamicRange == DynamicRange.SDR,
                     dolbyVisionConversion = dolbyVisionConversion.takeIf {
@@ -3618,9 +3801,9 @@ class PlayerStore(
                     audioRendering = engineState.audioRendering,
                 ),
             ),
-            videoFit = PlayerOptions.videoFit(fit),
-            prompt = prompt(),
-            endCard = endCardUi(),
+            videoFit = videoFit(fit to locale),
+            prompt = passing.prompt,
+            endCard = passing.endCard,
             stillWatching = sleep.asking?.let(PlayerStates::stillWatching),
             error = info.failure?.let(PlayerStates::error),
             osd = osd,
@@ -3644,26 +3827,33 @@ class PlayerStore(
             keepAwake = keepAwake(status, isPaused),
             hdrPicture = engineState.video?.dynamicRange.isHdr() && engineState.outputDynamicRange.isHdr(),
             chapters = chapterItems,
-            previousChapterTitle = previousChapterIndex(chapterList, at).takeIf { it >= 0 }?.let { chapterItems.getOrNull(it)?.title },
-            nextChapterTitle = nextChapterIndex(chapterList, at)?.let { chapterItems.getOrNull(it)?.title },
+            previousChapterTitle = chapterItems.getOrNull(passing.previousChapter)?.title,
+            nextChapterTitle = passing.nextChapter?.let { chapterItems.getOrNull(it)?.title },
             // Hidden by the subtitle shortcut, and not shown again since (the shortcut, a pick in the menu).
             subtitlesHidden = hiddenSubtitle != null && selectedTrack(TrackKind.SUBTITLE) == null,
-            queue = info.queue.map { QueueItem(it.key, it.title, it.subtitle, it.imageUrl, it.current, it.spoiler) },
-            sourceAudioTracks = info.sourceAudio.takeIf { it.size > 1 }
-                ?.map { TrackItem(it.id.toLong(), it.label, it.detail, it.selected) }
-                .orEmpty(),
-            sourceSubtitleTracks = info.sourceSubtitles.takeIf { it.isNotEmpty() }
-                ?.let { rows ->
-                    listOf(TrackItem(id = null, label = T.player.track.off, detail = null, selected = rows.none { it.selected })) +
-                        rows.map { TrackItem(it.id.toLong(), it.label, it.detail, it.selected) }
-                }
-                .orEmpty(),
+            queue = lists.queue,
+            sourceAudioTracks = lists.sourceAudioTracks,
+            sourceSubtitleTracks = lists.sourceSubtitleTracks,
             subtitleSearch = subtitleSearchState(locale),
             fileInfo = fileInfo.takeIf { info.fileInfo && !info.live },
-            settingsHighlighted = abs(zoom - 1.0) > ZOOM_HIGHLIGHT_EPSILON || (shaderFiles != null && shader != ShaderPreset.Off),
+            settingsHighlighted = abs(zoom - 1.0) > ZOOM_HIGHLIGHT_EPSILON || (shaderFiles != null && runningShader() != ShaderPreset.Off),
             sleepTimer = if (sleep.counting || sleep.atEndOfVideo) PlayerStates.sleepBanner(sleep.atEndOfVideo, sleep.secondsLeft) else null,
             playbackInfo = if (infoShown && !pictureInPicture) PlaybackInfoState(PlaybackInfoReader.visible(infoAutoHide, controlsVisible())) else null,
         )
+    }
+
+    /** [timeline]'s position and duration, and the engine's speed: at a live window's edge the position is the edge's. */
+    private fun buildPlayhead(): Playhead {
+        val position = displayPosition()
+        val window = rewindWindow()
+        return when {
+            window != null -> {
+                val atEdge = window.atEdge((window.windowSeconds - position).coerceAtLeast(0.0))
+                Playhead(if (atEdge) window.windowSeconds else position, window.windowSeconds, engineState.speed)
+            }
+            info.live -> Playhead(position, durationSeconds = 0.0, engineState.speed)
+            else -> Playhead(position, engineState.durationSeconds, engineState.speed)
+        }
     }
 
     private fun buildTimeline(): TimelineState {
@@ -3673,8 +3863,8 @@ class PlayerStore(
         val window = rewindWindow()
         if (window != null) {
             val now = clock.now().toEpochMilliseconds()
-            val scrub = preview?.let { PlayerStates.rewindScrub(it, scrubber.origin, window.windowSeconds, now, use24HourClock) }
-            return PlayerStates.rewindTimeline(position, window, scrub, now, use24HourClock)
+            val scrub = preview?.let { PlayerStates.rewindScrub(it, scrubber.origin, window.windowSeconds, now) { at -> clockTime(minuteKey(at, now)) } }
+            return PlayerStates.rewindTimeline(position, window, scrub, now) { at -> airedText(minuteKey(at, now)) }
         }
         if (info.live) return PlayerStates.liveTimeline(position)
         val duration = engineState.durationSeconds
@@ -3699,29 +3889,36 @@ class PlayerStore(
 
     /**
      * The clock time the video ends at ("21:43", "9:43 PM" on a 12-hour clock): now plus the time left at the speed,
-     * to the minute; null while nothing remains.
+     * to the minute; null while nothing remains. Every report of the position asks for it, and the platform builds a
+     * formatter for each time it writes and copies the time zone's table to read it, so the text is written once a minute.
      */
-    private fun finishClock(position: Double, duration: Double): String? {
+    private fun finishClock(position: Double, duration: Double): FinishClock? {
         val currentSpeed = roomSpeed ?: speed.resolve(engineState.speed)
         if (!engineState.loaded || duration <= 0 || currentSpeed <= 0) return null
         val leftMillis = ((duration - position) / currentSpeed * 1000).roundToLong()
         if (leftMillis <= 0) return null
-        val finish = clock.now().toEpochMilliseconds() + leftMillis
-        return clockTime(finish.floorDiv(1000L), use24HourClock)
+        val now = clock.now().toEpochMilliseconds()
+        return finishText(minuteKey(now + leftMillis, now))
     }
 
-    private fun TimelineState.withEndsAt(clockTime: String?): TimelineState =
-        if (clockTime == null) this else copy(endsAt = T.videoControls.endsAt(clockTime), finishClock = clockTime)
+    private fun minuteKey(epochMillis: Long, now: Long) =
+        MinuteKey(epochMillis.floorDiv(MINUTE_MILLIS), now.floorDiv(MINUTE_MILLIS), use24HourClock, T.locale)
+
+    private fun clockTime(minute: MinuteKey): String = clockTime(minute.epochMinute * 60, minute.use24HourClock)
+
+    private fun TimelineState.withEndsAt(finish: FinishClock?): TimelineState =
+        if (finish == null) this else copy(endsAt = finish.endsAt, finishClock = finish.time)
 
     /**
      * [TimelineState.motion] at [position]: while the engine plays a video (not live) with no seek or scrub under way,
      * the position moves on from where the engine reported it, timed from when that report came; null while it stands,
-     * so the bar shows the position as it is. The engine's own pause and speed count, not ones it hasn't reported yet:
-     * the played part stops where the engine did.
+     * so the bar shows the position as it is, and while the duration is unknown, when there is no bar to move along. The
+     * engine's own pause and speed count, not ones it hasn't reported yet: the played part stops where the engine did.
      */
     private fun playheadMotion(position: Double): PlayheadMotion? {
         val moving = !info.live && info.failure == null && scrubber.preview == null && burst.target == null && pendingSeek == null &&
-            engineState.loaded && !engineState.paused && !engineState.buffering && !engineState.eof && engineState.speed > 0
+            engineState.loaded && !engineState.paused && !engineState.buffering && !engineState.eof && engineState.speed > 0 &&
+            engineState.durationSeconds > 0
         if (!moving) return null
         val current = motion
         if (current != null && current.speed == engineState.speed && motionFrom == position) return current
@@ -3736,9 +3933,52 @@ class PlayerStore(
     private fun skipBadgeLabel(seconds: Int): String =
         if (seconds < 60) "$seconds${T.settings.secondsShort}" else formatTimecode(seconds.toDouble())
 
+    /** [passing]: the indexes are the chapters'. */
+    private data class Passing(
+        val chapter: Int,
+        val previousChapter: Int,
+        val nextChapter: Int?,
+        val previousRestarts: Boolean,
+        val prompt: PlayerPrompt?,
+        // Plebz: with the time left it shows, so an open card is built with each report.
+        val endCard: EndCardUi?,
+        val ambientLighting: Boolean?,
+        val locale: String,
+    )
+
     private data class TrackKey(val tracks: List<Track>, val selected: Long?, val second: Long?, val locale: String)
 
     private data class MoreKey(val subtitles: List<ExternalSubtitle>, val tracks: List<Track>, val locale: String)
+
+    private data class VolumeKey(val volume: Double, val muted: Boolean, val maxPercent: Int, val locale: String)
+
+    /** The state's lists made of the session's [info] alone, in the current language: the reports of a position leave them as they are. */
+    private class InfoLists(info: SessionInfo) {
+        val versions: VersionsMenu? = PlayerStates.versions(info)
+        val queue: List<QueueItem> = info.queue.map { QueueItem(it.key, it.title, it.subtitle, it.imageUrl, it.current, it.spoiler) }
+        val sourceAudioTracks: List<TrackItem> = info.sourceAudio.takeIf { it.size > 1 }
+            ?.map { TrackItem(it.id.toLong(), it.label, it.detail, it.selected) }
+            .orEmpty()
+        val sourceSubtitleTracks: List<TrackItem> = info.sourceSubtitles.takeIf { it.isNotEmpty() }
+            ?.let { rows ->
+                listOf(TrackItem(id = null, label = T.player.track.off, detail = null, selected = rows.none { it.selected })) +
+                    rows.map { TrackItem(it.id.toLong(), it.label, it.detail, it.selected) }
+            }
+            .orEmpty()
+
+        /** The server's chapters ([SessionInfo.chapters]), null when it lists none, and their images. */
+        val chapters: List<Chapter>? = info.chapters?.map { Chapter(it.title, it.startSeconds) }
+        val chapterImages: List<String?> = info.chapters?.map { it.imageUrl }.orEmpty()
+    }
+
+    /**
+     * A minute of the clock and what else its text ([clockTime]) goes by: it is written again each minute ([writtenMinute]),
+     * for a device that moved to another time zone.
+     */
+    private data class MinuteKey(val epochMinute: Long, val writtenMinute: Long, val use24HourClock: Boolean, val locale: String)
+
+    /** The clock time a video ends at and the line that says so ([TimelineState.endsAt]). */
+    private class FinishClock(val time: String, val endsAt: String)
 
     private data class ChapterKey(val chapters: List<Chapter>, val images: List<String?>, val current: Int, val canSeek: Boolean, val locale: String)
 

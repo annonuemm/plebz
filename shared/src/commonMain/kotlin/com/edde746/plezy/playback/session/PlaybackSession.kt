@@ -54,6 +54,7 @@ import dev.edde746.mpv.engine.ServerStream
 import dev.edde746.mpv.engine.SkipKind
 import dev.edde746.mpv.engine.SkipSegment
 import dev.edde746.mpv.engine.SubtitleStyle
+import dev.edde746.mpv.engine.Track
 import dev.edde746.mpv.engine.TrackKind
 import com.edde746.plezy.playback.source.QualityChoice as StartupQuality
 import com.edde746.plezy.playback.source.resolveOpenResumePosition
@@ -2112,6 +2113,9 @@ class PlaybackSession(
         override val disposed: Boolean get() = closed
         override val supportsSecondarySubtitles: Boolean get() = true
 
+        /** The engine's track list [tracks] was made of, and the file it is of: every report of a position repeats it. */
+        private var published: Pair<EngineFile?, List<Track>>? = null
+
         /** The sidecar URL subtitle track [id] was added from, by the local file the engine opened for it. */
         fun uriOf(id: Long): String? {
             val file = file ?: return null
@@ -2120,6 +2124,8 @@ class PlaybackSession(
         }
 
         fun publish(state: EngineState) {
+            if (published?.first === file && published?.second === state.tracks) return
+            published = file to state.tracks
             val audio = state.tracks.filter { it.kind == TrackKind.AUDIO }.map { it.toNativeAudioTrack() }
             val subtitles = state.tracks.filter { it.kind == TrackKind.SUBTITLE }.map { it.toNativeSubtitleTrack(if (it.external) uriOf(it.id) else null) }
             val next = NativeTracks(

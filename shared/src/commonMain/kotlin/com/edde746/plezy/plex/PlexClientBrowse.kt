@@ -61,6 +61,14 @@ private val MUSIC_KINDS = setOf(MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.TRA
 private val SEARCH_KINDS = setOf(MediaKind.MOVIE, MediaKind.SHOW, MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.TRACK)
 private val FULL_METADATA_QUERY: Map<String, Any?> = mapOf("includeChapters" to 1, "includeMarkers" to 1, "checkFiles" to 1, "includeStreams" to 1)
 
+/**
+ * A read by key answers at once, where the server otherwise first refreshes the items whose folder changed (a new
+ * sidecar subtitle or artwork, and the analysis that comes with it), seconds or more on a slow disk: that refresh runs
+ * after the answer, and the next read has what it found. A file never analysed is still analysed before the answer.
+ * Servers that don't know the parameter ignore it.
+ */
+internal val BACKGROUND_REFRESH_QUERY: Map<String, Any?> = mapOf("asyncRefreshLocalMediaAgent" to 1)
+
 private fun isVideoHubItem(item: MediaItem) = item.kind in VIDEO_KINDS
 
 private fun isVideoOrMusicHubItem(item: MediaItem) = item.kind in VIDEO_KINDS || item.kind in MUSIC_KINDS
@@ -273,15 +281,26 @@ internal suspend fun PlexClient.fetchLibraryPagedContentImpl(libraryId: String, 
 
 // Items.
 
+/**
+ * Whether [metadata] holds a version the server hasn't analysed: one without a duration, or a part without its duration
+ * or the `Stream` list `includeStreams` asks for.
+ */
+private fun hasUnanalysedMedia(metadata: JsonObject?): Boolean =
+    metadata?.get("Media").objectList().any { media ->
+        "duration" !in media || media["Part"].objectList().any { part -> "duration" !in part || "Stream" !in part }
+    }
+
 /** Only a timeout or connection failure may answer from the cache: a status or a bad payload must surface. */
 private fun shouldFallbackItemLookup(error: Throwable) = error is MediaServerHttpException && error.isTransient
 
 /**
  * The item's own read, its row cached. It doesn't ask the server to check the files (`checkFiles`): that check waits
  * until each file can be read, seconds on a sleeping disk, so playback and the file info, which need its answer, ask
- * for it themselves.
+ * for it themselves. With [backgroundRefresh] the server refreshes the item after answering. An answer whose media
+ * comes back unanalysed then is read again waiting for the server, so neither the caller nor the cache gets a version
+ * without its duration and streams from it.
  */
-private suspend fun PlexClient.fetchMetadataWithImages(ratingKey: String, includeOnDeck: Boolean): ItemWithOnDeck {
+private suspend fun PlexClient.fetchMetadataWithImages(ratingKey: String, includeOnDeck: Boolean, backgroundRefresh: Boolean): ItemWithOnDeck {
     val endpoint = plexMetadataPath(ratingKey)
     val query = buildMap<String, Any?> {
         put("includeChapters", 1)
@@ -295,7 +314,12 @@ private suspend fun PlexClient.fetchMetadataWithImages(ratingKey: String, includ
         cacheServerId = context.cacheServerId,
         cacheKey = endpoint,
         offline = isOfflineMode,
-        networkCall = { http.get(endpoint, query, context.headers) },
+        networkCall = {
+            if (!backgroundRefresh) return@fetchWithCacheFallback http.get(endpoint, query, context.headers)
+            val response = http.get(endpoint, query + BACKGROUND_REFRESH_QUERY, context.headers)
+            val unanalysed = response.statusCode == 200 && hasUnanalysedMedia(response.data.mediaContainer()?.get("Metadata").firstObject())
+            if (unanalysed) http.get(endpoint, query, context.headers) else response
+        },
         parseCache = { cached -> ItemWithOnDeck(metadataItemsFromCache(cached).firstOrNull(), null) },
         parseResponse = { response ->
             val container = response.data.mediaContainer()
@@ -314,13 +338,17 @@ private suspend fun PlexClient.fetchMetadataWithImages(ratingKey: String, includ
 }
 
 /** The item, with chapters, markers and streams; a 404 is no item. The cache answers offline or after a transient failure. */
-internal suspend fun PlexClient.fetchItemImpl(id: String): MediaItem? = lookupItem(id, includeOnDeck = false).item
+internal suspend fun PlexClient.fetchItemImpl(id: String): MediaItem? = lookupItem(id, includeOnDeck = false, backgroundRefresh = false).item
 
-/** [fetchItemImpl] plus the show's on-deck episode, from one request; a cached answer carries no on-deck episode. */
-internal suspend fun PlexClient.fetchItemWithOnDeckImpl(id: String): ItemWithOnDeck = lookupItem(id, includeOnDeck = true)
+/**
+ * [fetchItemImpl] plus the show's on-deck episode, from one request; a cached answer carries no on-deck episode. With
+ * [backgroundRefresh] the server's refresh of the item from its folder runs after the answer.
+ */
+internal suspend fun PlexClient.fetchItemWithOnDeckImpl(id: String, backgroundRefresh: Boolean): ItemWithOnDeck =
+    lookupItem(id, includeOnDeck = true, backgroundRefresh = backgroundRefresh)
 
-private suspend fun PlexClient.lookupItem(id: String, includeOnDeck: Boolean): ItemWithOnDeck = try {
-    fetchMetadataWithImages(id, includeOnDeck)
+private suspend fun PlexClient.lookupItem(id: String, includeOnDeck: Boolean, backgroundRefresh: Boolean): ItemWithOnDeck = try {
+    fetchMetadataWithImages(id, includeOnDeck, backgroundRefresh)
 } catch (e: MediaServerHttpException) {
     if (e.statusCode != 404) throw e
     ItemWithOnDeck(null, null)
@@ -585,7 +613,11 @@ private suspend fun PlexClient.backfillMissingLogos(items: MutableList<MediaItem
     }
     if (missingByOwner.isEmpty()) return items
     try {
-        val response = getWithFailover("/library/metadata/${missingByOwner.keys.joinToString(",", transform = ::plexPathSegment)}", allowEndpointFailover = false)
+        val response = getWithFailover(
+            "/library/metadata/${missingByOwner.keys.joinToString(",", transform = ::plexPathSegment)}",
+            BACKGROUND_REFRESH_QUERY,
+            allowEndpointFailover = false,
+        )
         val logos = HashMap<String, String>()
         for (json in response.data.mediaContainer()?.get("Metadata").objectList()) {
             val owner = PlexMappers.mediaItem(json)

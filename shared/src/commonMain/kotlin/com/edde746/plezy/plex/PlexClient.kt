@@ -166,7 +166,7 @@ class PlexClient internal constructor(
     config: PlexConfig,
     override val serverId: ServerId,
     profileScopeId: PlexProfileScopeId,
-    override val serverName: String?,
+    @Volatile override var serverName: String?,
     internal val httpClient: HttpClient,
     override val cache: PlexApiCache,
     internal val environment: PlexClientEnvironment = PlexClientEnvironment(),
@@ -540,11 +540,11 @@ class PlexClient internal constructor(
 
     override suspend fun fetchItem(id: String): MediaItem? = onRequests { fetchItemImpl(id) }
 
-    override suspend fun fetchItemWithOnDeck(id: String, onItemReady: ((MediaItem) -> Unit)?): ItemWithOnDeck {
+    override suspend fun fetchItemWithOnDeck(id: String, backgroundRefresh: Boolean, onItemReady: ((MediaItem) -> Unit)?): ItemWithOnDeck {
         // Plebz: a tracker-led profile's series page offers its own next episode, not the shared account's.
-        val tracker = PlebzProgressRouting.provider ?: return onRequests { fetchItemWithOnDeckImpl(id) }
+        val tracker = PlebzProgressRouting.provider ?: return onRequests { fetchItemWithOnDeckImpl(id, backgroundRefresh) }
         tracker.prepareItem(this, id)
-        val result = onRequests { fetchItemWithOnDeckImpl(id) }
+        val result = onRequests { fetchItemWithOnDeckImpl(id, backgroundRefresh) }
         return result.copy(onDeckEpisode = tracker.nextEpisode(this, result.item))
     }
 

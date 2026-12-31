@@ -21,7 +21,7 @@ edde746-kit = "0.2.4"
 edde746-mpv = "0.1.4"
 # Plebz: libmpv, FFmpeg and the JNI glue under that engine, our own build of the same mpv-build commit with newer FFmpeg
 # and FreeType (native/README.md), from /Users/Shared/plebz-native/maven.
-edde746-mpvAndroid = "0.1.4-plebz.2"
+edde746-mpvAndroid = "0.1.4-plebz.5"
 edde746-mpvArtifacts = "0.1.0"
 
 # Slices add their own versions under their marker (keeps parallel merges apart).

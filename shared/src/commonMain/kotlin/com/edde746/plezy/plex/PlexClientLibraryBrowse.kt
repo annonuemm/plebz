@@ -443,7 +443,7 @@ internal suspend fun PlexClient.searchPeopleImpl(query: String, limit: Int, excl
  */
 internal suspend fun PlexClient.fetchExternalIdsImpl(itemId: String): ExternalIds {
     val response = try {
-        getWithFailover("/library/metadata/$itemId", mapOf("includeGuids" to 1))
+        getWithFailover("/library/metadata/$itemId", mapOf("includeGuids" to 1) + BACKGROUND_REFRESH_QUERY)
     } catch (e: MediaServerHttpException) {
         if (e.statusCode == 404) return ExternalIds()
         throw e
@@ -614,7 +614,9 @@ private suspend fun PlexClient.fetchDiscographyKinds(artistId: String, albumIds:
                     cacheServerId = context.cacheServerId,
                     cacheKey = "/library/metadata/$artistId/discography-tags/$index",
                     offline = isOfflineMode,
-                    networkCall = { http.get("/library/metadata/${chunk.joinToString(",")}", plexPaginationParams(0, chunk.size), context.headers) },
+                    networkCall = {
+                        http.get("/library/metadata/${chunk.joinToString(",")}", plexPaginationParams(0, chunk.size) + BACKGROUND_REFRESH_QUERY, context.headers)
+                    },
                     parseCache = { PlexCacheParser.extractMetadataList(it).objectList() },
                     parseResponse = { it.data.mediaContainer()?.get("Metadata").objectList() },
                 )

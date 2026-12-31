@@ -263,7 +263,7 @@ class JellyfinClient(
 
     // Items.
     override suspend fun fetchItem(id: String): MediaItem? = core.onRequests { browse.fetchItem(id) }
-    override suspend fun fetchItemWithOnDeck(id: String, onItemReady: ((MediaItem) -> Unit)?): ItemWithOnDeck {
+    override suspend fun fetchItemWithOnDeck(id: String, backgroundRefresh: Boolean, onItemReady: ((MediaItem) -> Unit)?): ItemWithOnDeck {
         val ready = onItemReady?.calledOn(callerContext())
         // Plebz: a tracker-led profile's series page offers its own next episode, not the shared account's.
         val tracker = PlebzProgressRouting.provider ?: return core.onRequests { browse.fetchItemWithOnDeck(id, ready) }

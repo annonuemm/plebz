@@ -18,6 +18,7 @@ import com.edde746.plezy.presentation.player.PictureChoices
 import com.edde746.plezy.presentation.player.PlayerChoices
 import com.edde746.plezy.presentation.player.PlayerConfig
 import com.edde746.plezy.presentation.player.PlayerPreferences
+import com.edde746.plezy.presentation.player.PlebzUpscalerLimits
 import com.edde746.plezy.secrets.SecretStore
 import com.edde746.plezy.settings.AppSettings
 import com.edde746.plezy.settings.ScopedPlayerPref
@@ -244,6 +245,9 @@ class AppGraph internal constructor(
         development = development,
         sleepTimerMinuteSeconds = if (fastPlayerTimers) FAST_SLEEP_TIMER_MINUTE_SECONDS else config.sleepTimerMinuteSeconds,
     )
+
+    /** Plebz: the shaders this device was too slow for since the app started. */
+    val upscalerLimits = PlebzUpscalerLimits()
 
     /** The player's options this device keeps for the next video, as its device settings. */
     val playerPreferences: PlayerPreferences = object : PlayerPreferences {

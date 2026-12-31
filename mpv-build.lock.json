@@ -2,13 +2,13 @@
   "artifacts": {
     "android": {
       "aar": {
-        "asset": "mpv-android-0.1.4-plebz.2.aar",
-        "assetBase": "file:///Users/Shared/plebz-native/maven/dev/edde746/mpv-android/0.1.4-plebz.2",
-        "checksum": "c8c11102f24cad0eb0fc4847df3513d4a932d96f6386371667142a9105de7edb",
-        "key": "5a7074a0c7ab"
+        "asset": "mpv-android-0.1.4-plebz.5.aar",
+        "assetBase": "file:///Users/Shared/plebz-native/maven/dev/edde746/mpv-android/0.1.4-plebz.5",
+        "checksum": "f3bd0b946b317fe8fd4616e9532e0ad1a5409333b15e80df08c4d792f0fbfd76",
+        "key": "371f28f63b5b"
       },
       "assetBase": "file:///Users/Shared/plebz-native/android",
-      "commit": "ebafaf42697de4c494aa3140a1f6c819ae72e532"
+      "commit": "3fab83d9811a6b84028cc89de56d824657d62e68"
     },
     "apple": {
       "commit": "bff757ecbb6087246e61ea3db41981d5d2420d4b",

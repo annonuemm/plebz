@@ -3390,6 +3390,7 @@
     "credits": "Credits",
     "exit": "Exit",
     "pressBackAgain": "Press Back again to exit",
+    "upscalerTooSlow": "Upscaler off: this device is too slow for it",
     "seasonEpisode": "Season ${season}, episode ${episode}",
     "noDescription": "No description"
   },

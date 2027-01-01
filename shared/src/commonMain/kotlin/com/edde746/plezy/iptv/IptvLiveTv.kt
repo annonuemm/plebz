@@ -182,18 +182,20 @@ class IptvLiveTvSupport(
         // a guide's logo that fails to load (Plebz 2.x), not only where a channel names none. Its file list is read at
         // most once a week; a logo from it is asked for only once the ones before it failed.
         val publicIndex = publicLogos()?.also { it.ensureLoaded() }
+        logoChain.restore()
         // Plebz: the same playlist, logos and collection make the same list: it is kept, not made anew on every read.
         val collection = publicIndex?.contents
         return stationsLock.withLock {
             listed?.takeIf { it.of === stations && it.logos === logos && it.publicLogos === collection }?.let { return@withLock it.channels }
             withContext(work) {
+                val chains = ArrayList<List<String?>>(stations.shown.size)
                 stations.shown.map { channel ->
                     val own = channel.logo?.takeIf { it.isNotBlank() }
                     val guideLogo = logos[channel.key]?.takeIf { it.isNotBlank() }
                     val public = publicIndex?.logoFor(channel.name) ?: publicIndex?.logoFor(channel.tvgName)
-                    logoChain.register(listOf(own, guideLogo, public))
+                    chains += listOf(own, guideLogo, public)
                     channel.toLiveTvChannel(guideLogo ?: public, stations)
-                }
+                }.also { logoChain.registerAll(chains) }
             }.also { listed = Listed(stations, logos, collection, it) }
         }
     }

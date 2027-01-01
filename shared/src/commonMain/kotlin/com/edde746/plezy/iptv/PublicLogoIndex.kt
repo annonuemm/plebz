@@ -1,5 +1,6 @@
 package com.edde746.plezy.iptv
 
+import com.edde746.plezy.image.PlebzTextFile
 import com.edde746.plezy.log.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
@@ -8,7 +9,10 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -30,6 +34,8 @@ import kotlin.time.Instant
 class PublicLogoIndex(
     private val http: HttpClient? = null,
     private val clock: Clock = Clock.System,
+    private val stored: PlebzTextFile? = null,
+    private val scope: CoroutineScope? = null,
 ) {
     private data class LogoEntry(
         val path: String,
@@ -42,6 +48,8 @@ class PublicLogoIndex(
     private val lock = Mutex()
     private var byName: Map<String, List<LogoEntry>> = emptyMap()
     private var fetchedAt: Instant? = null
+    private var restored = false
+    private var refreshing: Job? = null
 
     /** The file list as it stands: another object each time it was read again. */
     val contents: Any get() = byName
@@ -52,22 +60,44 @@ class PublicLogoIndex(
         fetchedAt = clock.now()
     }
 
-    /** Ensures the index is populated (refreshing at most once per [MAX_AGE]). Best-effort: swallows network failures. */
+    /**
+     * Ensures the index is populated, read from GitHub at most once per [MAX_AGE], the app's restarts included ([stored]): it
+     * is 2.7 MB that every start fetched again, the channels waiting for it. A list past its age is used while [scope] reads
+     * the new one. Best-effort: swallows network failures.
+     */
     suspend fun ensureLoaded() {
-        val now = clock.now()
-        val fresh = lock.withLock {
-            val at = fetchedAt
-            byName.isNotEmpty() && at != null && (now - at) < MAX_AGE
-        }
-        if (fresh) return
-        val client = http ?: return
         lock.withLock {
+            if (!restored) {
+                restored = true
+                if (byName.isEmpty()) restore()
+            }
             val at = fetchedAt
-            if (byName.isNotEmpty() && at != null && (clock.now() - at) < MAX_AGE) return
-            val paths = fetchTreePaths(client) ?: return
-            byName = indexPaths(paths)
-            fetchedAt = clock.now()
+            if (byName.isNotEmpty() && at != null) {
+                if (clock.now() - at < MAX_AGE) return
+                if (scope != null) {
+                    if (refreshing?.isActive != true) refreshing = scope.launch { fetch() }
+                    return
+                }
+            }
+            fetch()
         }
+    }
+
+    private suspend fun fetch() {
+        val client = http ?: return
+        val paths = fetchTreePaths(client)?.filter { path -> COUNTRIES.any { path.startsWith("countries/$it/") } }
+        if (paths.isNullOrEmpty()) return
+        val now = clock.now()
+        byName = indexPaths(paths)
+        fetchedAt = now
+        stored?.write("${now.epochSeconds}\n${paths.joinToString("\n")}")
+    }
+
+    private suspend fun restore() {
+        val lines = stored?.read()?.lines() ?: return
+        val at = lines.first().toLongOrNull() ?: return
+        byName = withContext(Dispatchers.Default) { indexPaths(lines.drop(1)) }
+        fetchedAt = Instant.fromEpochSeconds(at)
     }
 
     /** Returns the raw GitHub logo URL for [name], or null when no exact station match exists. */

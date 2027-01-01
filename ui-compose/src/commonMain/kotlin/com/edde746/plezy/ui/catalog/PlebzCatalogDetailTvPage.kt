@@ -128,6 +128,7 @@ import com.edde746.plezy.ui.components.ArtworkPlaceholder
 import com.edde746.plezy.ui.components.Badge
 import com.edde746.plezy.ui.components.ButtonStyle
 import com.edde746.plezy.ui.components.HubRow
+import com.edde746.plezy.ui.focus.rememberPlebzRowReturn
 import com.edde746.plezy.ui.components.PlezyButton
 import com.edde746.plezy.ui.components.PlezySheet
 import com.edde746.plezy.ui.components.PlezySurface
@@ -230,13 +231,18 @@ internal fun PlebzCatalogDetailTvPage(
     val hasSectionsBelow = sections.size > 1
     val firstSectionKey = sections.getOrNull(1)
 
-    fun targetKeyForSection(sectionKey: String): String? = when (sectionKey) {
-        HERO_STOP -> PRIMARY_ACTION_KEY
-        "copies" -> copies.firstOrNull()?.let { "copy/${it.key}" }
-        "cast" -> if (state.cast.isNotEmpty()) "cast/0" else null
-        "relations" -> if (state.relations.isNotEmpty()) "relation/0" else null
-        "related" -> state.related.firstOrNull()?.let { "related/${it.identityKey}" }
-        else -> null
+    val rowReturn = rememberPlebzRowReturn()
+
+    fun targetKeyForSection(sectionKey: String): String? {
+        if (sectionKey == HERO_STOP) return PRIMARY_ACTION_KEY
+        val cards = when (sectionKey) {
+            "copies" -> copies.map { "copy/${it.key}" }
+            "cast" -> state.cast.indices.map { "cast/$it" }
+            "relations" -> state.relations.indices.map { "relation/$it" }
+            "related" -> state.related.map { "related/${it.identityKey}" }
+            else -> emptyList()
+        }
+        return rowReturn.card(sectionKey, cards::contains) ?: cards.firstOrNull()
     }
 
     fun prevSectionOf(sectionKey: String): String? {
@@ -253,6 +259,7 @@ internal fun PlebzCatalogDetailTvPage(
         // Plebz: where focus is now, for a handover that fails (the page goes back there instead of showing a stop
         // that holds no focus).
         val from = stop
+        rowReturn.leave(from, focus.focusedKey)
         val sectionIndex = sections.indexOf(sectionKey)
         val targetKey = targetKeyForSection(sectionKey)
         if (sectionIndex < 0 || targetKey == null) {

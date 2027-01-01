@@ -31,6 +31,8 @@ data class LiveTvUiState(
     val guideEmpty: String?,
     val favoritesEmpty: LiveTvFavoritesEmptyUi?,
     val favoritesOnly: Boolean,
+    /** Plebz: the guide shows the favourites, in their order: the filter is on and they have loaded. */
+    val favoritesShown: Boolean = false,
     val channels: List<LiveTvChannel>,
     val favoriteChannelKeys: Set<String>,
     val search: GuideSearchUiState?,

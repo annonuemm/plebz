@@ -6,6 +6,8 @@ import com.edde746.plezy.input.InputKey
 import com.edde746.plezy.livetv.LiveTvChannel
 import com.edde746.plezy.livetv.LiveTvChannelGroup
 import com.edde746.plezy.livetv.LiveTvProgram
+import com.edde746.plezy.livetv.liveTvLayoutGroupKey
+import com.edde746.plezy.livetv.liveTvChannelSourceKey
 import com.edde746.plezy.livetv.liveTvDvr
 import com.edde746.plezy.livetv.scopeKey
 import com.edde746.plezy.log.Log
@@ -124,6 +126,7 @@ class GuideStore(
     private var channelMenu: Int? = null
     private var scroll: GuideScroll? = null
     private var focusRequest = 0
+    private var topRequest = 0
 
     // The SELECT hold: a press starts the timer; its end is a hold, a release before it a press.
     private var selectDown = false
@@ -159,6 +162,7 @@ class GuideStore(
 
     override fun setChannels(displayed: List<LiveTvChannel>, groups: List<LiveTvChannelGroup>, favoriteKeys: Set<String>) {
         val focusedKey = channels.getOrNull(focus.channelIndex)?.scopeKey
+        move = null
         if (displayed != channels) programsByScope = indexGuidePrograms(programs, displayed)
         channels = displayed
         this.groups = groups
@@ -212,6 +216,9 @@ class GuideStore(
         }
         pendingFocus = false
         focus = if (channels.isNotEmpty()) {
+            // Plebz: in sight, too: another group kept the list where the last one was left, its first channel above the
+            // view (the user, 2027-01-01). Apart from [scroll], whose way to now must not be lost to it.
+            topRequest++
             GuideFocus(zone = GuideZone.GRID, channelIndex = 0, column = GuideColumn.CHANNEL)
         } else {
             GuideFocus(zone = GuideZone.TIME_NAV, timeNavItem = GuideTimeNavItem.DAY)
@@ -355,6 +362,103 @@ class GuideStore(
         publish()
     }
 
+    // Plebz: a channel moved within its group (or, [acrossGroups], within the favourites shown) from its own menu, without
+    // the management sheet (the user, 2027-01-01). Only among the channels of its source, as the rows stand by source.
+
+    /**
+     * A channel on the move: [slots] are the indices it can take, [sourceSlots] its source's, whose rows stand together;
+     * [channels] and [groups] the guide's before it.
+     */
+    private class Move(val slots: List<Int>, val sourceKey: String, val sourceSlots: List<Int>, val channels: List<LiveTvChannel>, val groups: List<LiveTvChannelGroup>)
+
+    private var move: Move? = null
+
+    private fun moveOf(channelIndex: Int, acrossGroups: Boolean): Move? {
+        val channel = channels.getOrNull(channelIndex) ?: return null
+        val source = liveTvChannelSourceKey(channel)
+        val group = liveTvLayoutGroupKey(channel)
+        val sourceSlots = channels.indices.filter { liveTvChannelSourceKey(channels[it]) == source }
+        val slots = if (acrossGroups) sourceSlots else sourceSlots.filter { liveTvLayoutGroupKey(channels[it]) == group }
+        return Move(slots, source, sourceSlots, channels, groups)
+    }
+
+    /** Where [channelIndex]'s channel stands among those it can be moved among. */
+    fun channelPlace(channelIndex: Int, acrossGroups: Boolean): GuideChannelPlace? =
+        moveOf(channelIndex, acrossGroups)?.let { GuideChannelPlace(it.slots.indexOf(channelIndex), it.slots.size) }
+
+    /** Picks [channelIndex]'s channel up: Up and Down move it, SELECT puts it down and keeps the order, Back undoes it. */
+    fun liftChannel(channelIndex: Int, acrossGroups: Boolean) {
+        val lifted = moveOf(channelIndex, acrossGroups) ?: return
+        channelMenu = null
+        focus = focus.copy(zone = GuideZone.GRID, column = GuideColumn.CHANNEL, channelIndex = channelIndex, program = null, anchorTime = null)
+        move = lifted
+        focusRequest++
+        publish()
+    }
+
+    /** Moves [channelIndex]'s channel to [position] among its own at once (its menu's To the top, Up, Down). */
+    fun moveChannelTo(channelIndex: Int, position: Int, acrossGroups: Boolean) {
+        val moved = moveOf(channelIndex, acrossGroups) ?: return
+        if (position !in moved.slots.indices) return
+        channelMenu = null
+        focus = focus.copy(zone = GuideZone.GRID, column = GuideColumn.CHANNEL, channelIndex = channelIndex, program = null, anchorTime = null)
+        move = moved
+        place(position)
+        focusRequest++
+        putDown()
+    }
+
+    /** The channel on the move, which has the focus, goes to [position]; those between close up. */
+    private fun place(position: Int) {
+        val moving = move ?: return
+        val from = moving.slots.indexOf(focus.channelIndex)
+        if (from < 0 || position == from || position !in moving.slots.indices) return
+        val order = moving.slots.mapTo(ArrayList()) { channels[it] }
+        order.add(position, order.removeAt(from))
+        channels = channels.toMutableList().also { list -> moving.slots.forEachIndexed { at, slot -> list[slot] = order[at] } }
+        groups = groups.map { if (it.key == moving.sourceKey) it.copy(channels = moving.sourceSlots.map(channels::get)) else it }
+        focus = focus.copy(channelIndex = moving.slots[position])
+        invalidateRows()
+        requestScroll(focus.channelIndex, null)
+    }
+
+    private fun putDown() {
+        val moved = move ?: return
+        move = null
+        if (channels != moved.channels) emit(GuideEvent.MoveChannel(channels[focus.channelIndex], moved.slots.map(channels::get)))
+        publish()
+    }
+
+    private fun undoMove() {
+        val moved = move ?: return
+        val key = channels.getOrNull(focus.channelIndex)?.scopeKey
+        move = null
+        channels = moved.channels
+        groups = moved.groups
+        refocusChannel(key)
+        invalidateRows()
+        requestScroll(focus.channelIndex, null)
+        publish()
+    }
+
+    /** The keys while a channel is picked up: every one is the guide's, none leaves it. */
+    private fun moveKey(key: InputKey, phase: KeyPhase) {
+        val moving = move ?: return
+        when (key) {
+            InputKey.UP, InputKey.DOWN -> if (phase != KeyPhase.UP) {
+                place(moving.slots.indexOf(focus.channelIndex) + if (key == InputKey.UP) -1 else 1)
+                publish()
+            }
+            InputKey.SELECT -> if (phase == KeyPhase.DOWN) {
+                // Its release is no press on the channel.
+                suppressSelectUntilUp = true
+                putDown()
+            }
+            InputKey.BACK, InputKey.ESCAPE -> if (phase == KeyPhase.UP) undoMove()
+            else -> Unit
+        }
+    }
+
     /** Adds [channelIndex]'s channel to the favourites or takes it off (its menu's Favorite, the F key). */
     fun toggleFavorite(channelIndex: Int) {
         channels.getOrNull(channelIndex)?.let { emit(GuideEvent.ToggleFavorite(it)) }
@@ -429,6 +533,10 @@ class GuideStore(
                 suppressSelectUntilUp = false
                 resetHold()
             }
+            return true
+        }
+        if (move != null) {
+            moveKey(key, phase)
             return true
         }
         if (key == InputKey.BACK || key == InputKey.ESCAPE) {
@@ -980,6 +1088,8 @@ class GuideStore(
             channelMenu = channelMenu,
             scroll = scroll,
             focusRequest = focusRequest,
+            topRequest = topRequest,
+            lifted = focus.channelIndex.takeIf { move != null },
         )
     }
 

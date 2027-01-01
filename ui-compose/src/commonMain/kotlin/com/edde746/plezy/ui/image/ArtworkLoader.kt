@@ -22,6 +22,7 @@ import coil3.request.transformations
 import coil3.transform.Transformation
 import com.edde746.plezy.crash.MemoryPressure
 import com.edde746.plezy.image.ArtworkCache
+import com.edde746.plezy.image.ChannelLogoChain
 import com.edde746.plezy.image.ImageMemoryBudget
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.sync.Semaphore
@@ -126,7 +127,7 @@ private class ArtworkListener(private val disk: () -> DiskCache?) : EventListene
     // Plebz: a damaged file in the disk cache would fail again at every request until it expires; without it the next
     // request downloads the image anew.
     override fun onError(request: ImageRequest, result: ErrorResult) {
-        val key = address?.takeIf { it.isWeb }?.let { ArtworkCache.key(it.toString()) } ?: return
+        val key = address?.takeIf { it.isWeb }?.diskKey ?: return
         val cache = disk() ?: return
         CoroutineScope(Dispatchers.IO).launch { runCatching { cache.remove(key) } }
     }
@@ -148,13 +149,7 @@ private val reducedDecoding by lazy {
  * in memory only. The hold ends when the disk cache shuts down.
  */
 internal fun openArtworkDiskCache(directory: File): DiskCache? {
-    directory.mkdirs()
-    directory.setReadable(false, false)
-    directory.setWritable(false, false)
-    directory.setExecutable(false, false)
-    directory.setReadable(true, true)
-    directory.setWritable(true, true)
-    directory.setExecutable(true, true)
+    makePrivate(directory)
     val channel = RandomAccessFile(File(directory.parentFile, "${directory.name}.lock"), "rw").channel
     val lock = try {
         channel.tryLock()
@@ -168,7 +163,50 @@ internal fun openArtworkDiskCache(directory: File): DiskCache? {
     }
     val path = directory.toOkioPath()
     sweepArtworkCache(FileSystem.SYSTEM, path, Clock.System.now().toEpochMilliseconds())
-    return HeldDiskCache(DiskCache.Builder().directory(path).build(), channel)
+    // Plebz: the channels' logos beside it, held by the same lock.
+    val logos = File(directory.parentFile, "${directory.name}-logos").also(::makePrivate).toOkioPath()
+    sweepArtworkCache(FileSystem.SYSTEM, logos, Clock.System.now().toEpochMilliseconds(), ArtworkCache.LOGO_MAX_ENTRIES, ArtworkCache.LOGO_MAX_AGE_MILLIS)
+    val both = LogosApartDiskCache(
+        DiskCache.Builder().directory(path).build(),
+        DiskCache.Builder().directory(logos).maxSizeBytes(ArtworkCache.LOGO_MAX_BYTES).build(),
+    )
+    return HeldDiskCache(both, channel)
+}
+
+/** Creates [directory], readable by its owner alone. */
+private fun makePrivate(directory: File) {
+    directory.mkdirs()
+    directory.setReadable(false, false)
+    directory.setWritable(false, false)
+    directory.setExecutable(false, false)
+    directory.setReadable(true, true)
+    directory.setWritable(true, true)
+    directory.setExecutable(true, true)
+}
+
+/** Plebz: [artwork] with the channels' logos ([ArtworkCache.isLogoKey]) in [logos], where no poster takes their place. */
+private class LogosApartDiskCache(private val artwork: DiskCache, private val logos: DiskCache) : DiskCache by artwork {
+    private fun of(key: String) = if (ArtworkCache.isLogoKey(key)) logos else artwork
+
+    override val size: Long get() = artwork.size + logos.size
+
+    override val maxSize: Long get() = artwork.maxSize + logos.maxSize
+
+    override fun openSnapshot(key: String) = of(key).openSnapshot(key)
+
+    override fun openEditor(key: String) = of(key).openEditor(key)
+
+    override fun remove(key: String) = of(key).remove(key)
+
+    override fun clear() {
+        artwork.clear()
+        logos.clear()
+    }
+
+    override fun shutdown() {
+        artwork.shutdown()
+        logos.shutdown()
+    }
 }
 
 /** [delegate], its directory held through [lock] (its lock file's channel) until it shuts down. */
@@ -290,10 +328,16 @@ internal class CountedMemoryCache(private val delegate: MemoryCache, private val
  * `<hash>.0` (its response's metadata) and `<hash>.1` (the image), the image's last-modified time when it was written.
  * Coil drops an entry from its journal once it finds the entry's files gone.
  */
-internal fun sweepArtworkCache(fileSystem: FileSystem, directory: Path, nowMillis: Long) {
+internal fun sweepArtworkCache(
+    fileSystem: FileSystem,
+    directory: Path,
+    nowMillis: Long,
+    maxEntries: Int = ArtworkCache.MAX_ENTRIES,
+    maxAgeMillis: Long = ArtworkCache.MAX_AGE_MILLIS,
+) {
     val images = fileSystem.listOrNull(directory)?.filter { it.name.endsWith(".1") } ?: return
     val written = images.map { fileSystem.metadataOrNull(it)?.lastModifiedAtMillis ?: 0L }
-    for (index in ArtworkCache.evictions(written, nowMillis)) {
+    for (index in ArtworkCache.evictions(written, nowMillis, maxEntries, maxAgeMillis)) {
         val image = images[index]
         fileSystem.delete(directory / (image.name.removeSuffix(".1") + ".0"))
         fileSystem.delete(image)
@@ -415,10 +459,14 @@ private object ArtworkKeyer : Keyer<Uri> {
 private class ArtworkFetcherFactory(private val network: Fetcher.Factory<Uri>) : Fetcher.Factory<Uri> {
     override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
         if (!data.isWeb) return null
-        val keyed = options.copy(diskCacheKey = options.diskCacheKey ?: ArtworkCache.key(data.toString()))
+        val keyed = options.copy(diskCacheKey = options.diskCacheKey ?: data.diskKey)
         return network.create(data, keyed, imageLoader)
     }
 }
+
+/** Plebz: a channel's logo goes to the logos' own disk cache. */
+private val Uri.diskKey: String
+    get() = toString().let { if (ChannelLogoChain.shared.isLogo(it)) ArtworkCache.logoKey(it) else ArtworkCache.key(it) }
 
 private val Uri.isWeb: Boolean get() = scheme == "http" || scheme == "https"
 

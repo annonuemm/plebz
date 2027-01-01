@@ -114,6 +114,7 @@ import com.edde746.plezy.livetv.LiveTvProgram
 import com.edde746.plezy.livetv.scopeKey
 import com.edde746.plezy.model.FormFactor
 import com.edde746.plezy.presentation.livetv.guide.GuideCellTone
+import com.edde746.plezy.presentation.livetv.guide.GuideChannelPlace
 import com.edde746.plezy.presentation.livetv.guide.GuideColumn
 import com.edde746.plezy.presentation.livetv.guide.GuideHorizontalScroll
 import com.edde746.plezy.presentation.livetv.guide.GuideLayout
@@ -154,6 +155,7 @@ import com.edde746.plezy.ui.image.effectMillis
 import com.edde746.plezy.ui.player.toInputKey
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.LocalPlezyColors
+import com.edde746.plezy.ui.theme.plebzIsland
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyColors
 import kotlin.math.roundToInt
@@ -208,6 +210,8 @@ internal fun GuideTab(
     onRenameChannel: ((LiveTvChannel) -> Unit)? = null,
     onRestoreChannelName: ((LiveTvChannel) -> Unit)? = null,
     onHideChannel: ((LiveTvChannel) -> Unit)? = null,
+    // Plebz: a channel can be moved from its menu, among all shown (the favourites) or within its group; null: not at all.
+    movesAcrossGroups: Boolean? = null,
     // Plebz: a phone's or a tablet's preview band over the guide, given what a channel (its scope key) airs now.
     band: (@Composable (airing: (String) -> LiveTvProgram?) -> Unit)? = null,
     // Plebz: what stands at the end of the time choices' row (a phone's group chip, in reach of the thumb).
@@ -273,6 +277,14 @@ internal fun GuideTab(
 
     val scroll = remember { GuideScrollState() }
     val list = rememberLazyListState()
+    // Plebz: the list from its top as the cursor goes to the first channel; not when a later move took the cursor on.
+    var handledTop by rememberSaveable { mutableIntStateOf(state.value.topRequest) }
+    val topRequest by remember(state) { derivedStateOf { state.value.topRequest } }
+    LaunchedEffect(topRequest) {
+        if (topRequest == handledTop) return@LaunchedEffect
+        handledTop = topRequest
+        if (state.value.focus.channelIndex == 0) list.scrollToItem(0)
+    }
     Box(
         modifier
             .fillMaxSize()
@@ -315,8 +327,16 @@ internal fun GuideTab(
                 onRenameChannel = onRenameChannel,
                 onRestoreChannelName = onRestoreChannelName,
                 onHideChannel = onHideChannel,
+                movesAcrossGroups = movesAcrossGroups,
                 modifier = Modifier.weight(1f),
             )
+        }
+        val moving by remember(state) { derivedStateOf { state.value.lifted != null } }
+        // Over the details' foot, not over the rows: the channel on the move can be any of them.
+        if (moving) {
+            Box(Modifier.align(Alignment.TopEnd).height(PLEBZ_DETAILS_TOP + PLEBZ_DETAILS_HEIGHT).padding(end = LocalPlezyDimens.current.screenPadding), contentAlignment = Alignment.BottomEnd) {
+                MoveHint(Modifier)
+            }
         }
         val reloading by remember(state) { derivedStateOf { state.value.showsReloadOverlay } }
         if (reloading) {
@@ -628,7 +648,7 @@ private fun PlebzGuideDetails(
         Modifier
             .fillMaxWidth()
             // Plebz 2.x's measures (1920 x 1080 frame, halved): 30 under the header, 280 tall, 62 to the text.
-            .padding(start = LocalPlezyDimens.current.screenPadding, end = LocalPlezyDimens.current.screenPadding, top = 17.dp, bottom = 8.dp)
+            .padding(start = LocalPlezyDimens.current.screenPadding, end = LocalPlezyDimens.current.screenPadding, top = PLEBZ_DETAILS_TOP, bottom = 8.dp)
             .height(PLEBZ_DETAILS_HEIGHT)
             .layoutProbe("guide.details", reportsFocus = false),
         horizontalArrangement = Arrangement.spacedBy(31.dp),
@@ -836,6 +856,7 @@ private fun GuideGrid(
     onRenameChannel: ((LiveTvChannel) -> Unit)?,
     onRestoreChannelName: ((LiveTvChannel) -> Unit)?,
     onHideChannel: ((LiveTvChannel) -> Unit)?,
+    movesAcrossGroups: Boolean?,
     modifier: Modifier,
 ) {
     val dimens = LocalPlezyDimens.current
@@ -889,7 +910,7 @@ private fun GuideGrid(
                 itemsIndexed(rows, key = { index, row -> rowKey(index, row) }) { _, row ->
                     when (row) {
                         is GuideRow.SourceHeader -> SourceHeaderRow(row.label, sourceHeaderHeight)
-                        is GuideRow.Channel -> ChannelRow(state, row, guide, form, channelWidth, rowHeight, scroll, logo, plebzTv, brightenDarkLogos, showChannelNames, isChannelRenamed, onRenameChannel, onRestoreChannelName, onHideChannel)
+                        is GuideRow.Channel -> ChannelRow(state, row, guide, form, channelWidth, rowHeight, scroll, logo, plebzTv, brightenDarkLogos, showChannelNames, isChannelRenamed, onRenameChannel, onRestoreChannelName, onHideChannel, movesAcrossGroups)
                     }
                 }
             }
@@ -1179,7 +1200,14 @@ private fun SourceHeaderRow(label: String, height: Dp = GuideLayout.SOURCE_HEADE
 }
 
 /** What of the guide's state one channel's row draws: a change elsewhere leaves the row alone. */
-private data class RowState(val channelFocused: Boolean, val menuOpen: Boolean, val focusedProgram: LiveTvProgram?, val nowOffset: Double?)
+private data class RowState(
+    val channelFocused: Boolean,
+    val menuOpen: Boolean,
+    val focusedProgram: LiveTvProgram?,
+    val nowOffset: Double?,
+    // Plebz: picked up to be moved (true), beside the one that is (false); null while none is.
+    val lifted: Boolean?,
+)
 
 /**
  * A channel: its cell (logo and name, on a phone its logo alone, its name while the logo is missing; a star for a
@@ -1204,16 +1232,19 @@ private fun ChannelRow(
     onRenameChannel: ((LiveTvChannel) -> Unit)?,
     onRestoreChannelName: ((LiveTvChannel) -> Unit)?,
     onHideChannel: ((LiveTvChannel) -> Unit)?,
+    movesAcrossGroups: Boolean?,
 ) {
     val index = row.channelIndex
     val shows by remember(state, index) {
         derivedStateOf {
             val s = state.value
             val programFocused = s.hasFocus && s.focus.zone == GuideZone.GRID && s.focus.column == GuideColumn.PROGRAM && s.focus.channelIndex == index
-            RowState(s.isFocused(row), s.channelMenu == index, s.focus.program.takeIf { programFocused }, s.nowOffset)
+            RowState(s.isFocused(row), s.channelMenu == index, s.focus.program.takeIf { programFocused }, s.nowOffset, s.lifted?.let { it == index })
         }
     }
     val nowOffset = shows.nowOffset
+    val lifted = shows.lifted
+    val ground = LocalPlezyColors.current.background
     val nowColor = if (plebzTv) LocalPlebzSignalAccent.current else PlezyColors.Live
     val nowWidth = if (plebzTv) PLEBZ_NOW_LINE else NOW_LINE
     val verticalGap = if (plebzTv && form == GuideForm.TV) PLEBZ_CELL_GAP else CELL_GAP
@@ -1224,12 +1255,15 @@ private fun ChannelRow(
             .drawWithContent {
                 drawContent()
                 drawNowLine(nowOffset, scroll, channelWidth.toPx(), nowColor, nowWidth)
+                // Plebz: while a channel is picked up the others step back.
+                if (lifted == false) drawRect(ground.copy(alpha = PLEBZ_ASIDE))
             }
             .padding(vertical = verticalGap / 2)
+            .then(if (lifted == true) Modifier.background(ground.copy(alpha = 1f), PLEBZ_TILE_SHAPE).border(2.dp, LocalPlezyColors.current.text, PLEBZ_TILE_SHAPE) else Modifier)
             .layoutProbe("guide.row.$index", reportsFocus = false),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChannelCell(row, shows.channelFocused, shows.menuOpen, logo(row.channel), form, channelWidth, guide, plebzTv, brightenDarkLogos, showChannelNames, isChannelRenamed, onRenameChannel, onRestoreChannelName, onHideChannel)
+        ChannelCell(row, shows.channelFocused, shows.menuOpen, logo(row.channel), form, channelWidth, guide, plebzTv, brightenDarkLogos, showChannelNames, isChannelRenamed, onRenameChannel, onRestoreChannelName, onHideChannel, movesAcrossGroups)
         if (row.programs.isEmpty()) {
             Box(
                 Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.small).background(PlezyColors.SurfaceHigh).padding(horizontal = 10.dp),
@@ -1333,6 +1367,7 @@ private fun ChannelCell(
     onRenameChannel: ((LiveTvChannel) -> Unit)?,
     onRestoreChannelName: ((LiveTvChannel) -> Unit)?,
     onHideChannel: ((LiveTvChannel) -> Unit)?,
+    movesAcrossGroups: Boolean?,
 ) {
     val index = row.channelIndex
     val channel = row.channel
@@ -1441,6 +1476,9 @@ private fun ChannelCell(
             }
         }
         val airing = row.airing
+        // Plebz: where the channel can go, asked for as its menu opens and kept while that closes.
+        val place = remember { arrayOfNulls<GuideChannelPlace>(1) }
+        if (menuOpen) place[0] = remember(row, movesAcrossGroups) { movesAcrossGroups?.let { guide.channelPlace(index, it) } }
         ItemMenu(
             menuOpen,
             onDismiss = guide::dismissChannelMenu,
@@ -1448,6 +1486,7 @@ private fun ChannelCell(
                 ItemMenuEntry(T.liveTv.watchChannel, icon = PlezyIcons.PlayArrow) { guide.tapChannel(index) },
                 ItemMenuEntry(T.liveTv.favorite, selected = row.isFavorite, icon = PlezyIcons.StarBorder) { guide.toggleFavorite(index) },
                 airing?.let { ItemMenuEntry(T.mediaMenu.viewDetails, icon = PlezyIcons.Info) { guide.longPressProgram(index, it) } },
+                *moveEntries(guide, index, place[0], movesAcrossGroups ?: false, lifts = form == GuideForm.TV).toTypedArray(),
                 onRenameChannel?.let { rename ->
                     ItemMenuEntry(T.liveTv.renameChannel, icon = PlezyIcons.Edit) {
                         guide.dismissChannelMenu()
@@ -1473,6 +1512,35 @@ private fun ChannelCell(
             title = channel.displayName,
             contentTitle = true,
         )
+    }
+}
+
+/**
+ * Plebz: the entries that move a channel standing at [place]: with a remote it is picked up ([lifts]), by touch it goes
+ * step by step; the top in one go. Only those that do something.
+ */
+private fun moveEntries(guide: GuideStore, index: Int, place: GuideChannelPlace?, acrossGroups: Boolean, lifts: Boolean): List<ItemMenuEntry> {
+    val (position, count) = place ?: return emptyList()
+    if (count < 2) return emptyList()
+    fun to(target: Int): () -> Unit = { guide.moveChannelTo(index, target, acrossGroups) }
+    return listOfNotNull(
+        ItemMenuEntry(T.liveTv.moveChannel, icon = PlezyIcons.SwapVert) { guide.liftChannel(index, acrossGroups) }.takeIf { lifts },
+        ItemMenuEntry(T.liveTv.moveUp, icon = PlezyIcons.ArrowUpward, onClick = to(position - 1)).takeIf { !lifts && position > 0 },
+        ItemMenuEntry(T.liveTv.moveDown, icon = PlezyIcons.ArrowDownward, onClick = to(position + 1)).takeIf { !lifts && position < count - 1 },
+        ItemMenuEntry(T.liveTv.moveToTop, icon = PlezyIcons.VerticalAlignTop, onClick = to(0)).takeIf { position > 0 },
+    )
+}
+
+/** Plebz: what the remote's keys do while a channel is picked up. */
+@Composable
+private fun MoveHint(modifier: Modifier) {
+    Row(
+        modifier.plebzIsland(LocalPlezyColors.current).padding(horizontal = 16.dp, vertical = 10.dp).layoutProbe("guide.moveHint", reportsFocus = false),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(PlezyIcons.SwapVert, contentDescription = null, Modifier.size(16.dp), tint = LocalPlezyColors.current.text)
+        Text(T.liveTv.moveHint, style = MaterialTheme.typography.labelMedium, color = LocalPlezyColors.current.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1699,6 +1767,7 @@ private val RULER_HEIGHT: Dp = 28.dp
 private val PLEBZ_RULER_HEIGHT: Dp = 40.dp
 // Plebz: Plebz 2.x's guide in its 1920 x 1080 frame, halved: a 280-pixel band (its picture 498 x 280), 80-pixel rows
 // with a 3-pixel joint, tiles rounded by 10.
+private val PLEBZ_DETAILS_TOP: Dp = 17.dp
 private val PLEBZ_DETAILS_HEIGHT: Dp = 140.dp
 private const val PLEBZ_SYNOPSIS_LINES = 3
 private val PLEBZ_ROW_HEIGHT: Dp = 40.dp
@@ -1717,6 +1786,9 @@ private val PLEBZ_NOW_LINE: Dp = 1.5.dp
 private const val PLEBZ_WASH_PAST = 0.025f
 private const val PLEBZ_WASH_FUTURE = 0.06f
 private const val PLEBZ_WASH_NOW = 0.14f
+
+/** Plebz: how far the other rows step back into the ground while a channel is picked up. */
+private const val PLEBZ_ASIDE = 0.6f
 private val PLEBZ_PROGRESS: Dp = 2.5.dp
 private val PLEBZ_LOGO_WIDTH: Dp = 56.dp
 private val PLEBZ_LOGO_HEIGHT: Dp = 20.dp

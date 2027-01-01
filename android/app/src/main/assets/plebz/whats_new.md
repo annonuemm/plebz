@@ -13,6 +13,19 @@ Only the build number in the heading makes a section visible; a draft without on
 together with the user before every release (German, short, what the viewer notices, never how it works).
 -->
 
+## 2.3.0 (Build 1031)
+
+### Live-TV
+- Sender lassen sich direkt im Programmführer verschieben: OK auf dem Sender gedrückt halten und „Verschieben“ oder „Ganz nach oben“ wählen. Auf Handy und Tablet geht es über langes Drücken.
+- Senderlogos sind nach einem Neustart sofort wieder da. Nach diesem Update laden sie einmalig neu.
+- Wechselst du die Gruppe, beginnt die Liste wieder beim ersten Sender.
+
+### Player
+- Am Fernseher ist das Bild oben und unten nicht mehr so stark abgedunkelt, wenn die Bedienleiste eingeblendet ist.
+
+### Detailseiten
+- Am Fernseher kehrt die Markierung in einer Reihe auf die Karte zurück, auf der du sie verlassen hast.
+
 ## 2.2.3 (Build 1026)
 
 ### Startseite

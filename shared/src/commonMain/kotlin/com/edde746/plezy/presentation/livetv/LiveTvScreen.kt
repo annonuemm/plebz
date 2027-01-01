@@ -99,6 +99,7 @@ class LiveTvScreen(
                     is GuideEvent.Tune -> tune(event.channel, guideTune)
                     is GuideEvent.ShowDetails -> openDetails(event.channel, event.program)
                     is GuideEvent.ToggleFavorite -> screen.toggleFavorite(event.channel)
+                    is GuideEvent.MoveChannel -> screen.moveChannel(event.channel, event.order)
                     GuideEvent.Back -> mutableFocus.value = LiveTvScreenFocus.SIDEBAR
                     GuideEvent.FocusTabs -> screen.focusTabBar()
                 }

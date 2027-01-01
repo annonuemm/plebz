@@ -455,6 +455,22 @@ private fun Modifier.scrim(hdr: Boolean, titleBottom: Float, tv: Boolean): Modif
     onDrawBehind { drawRect(brush) }
 }
 
+/**
+ * Plebz: the shading under the TV player's islands, after Plebz 2.x's and lighter: a little black at the top for the
+ * clock, and from the middle down for the title, the timeline and the buttons. [ControlsScrim]'s HDR darkening made solid
+ * black bars of it over Dolby Vision.
+ */
+private fun Modifier.islandShade(): Modifier = drawWithCache {
+    val brush = Brush.verticalGradient(*ISLAND_SHADE.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray())
+    onDrawBehind { drawRect(brush) }
+}
+
+/** Black by the fraction of the player's height, from its top edge down. */
+private val ISLAND_SHADE = listOf(
+    0f to 0.4f, 0.05f to 0.28f, 0.1f to 0.1f, 0.15f to 0f,
+    0.5f to 0f, 0.58f to 0.08f, 0.68f to 0.3f, 0.78f to 0.45f, 1f to 0.6f,
+)
+
 private const val TV_SCRIM_EDGE_BLACK = 0.8f
 private const val TV_SCRIM_BOTTOM_REACH = 0.3f
 
@@ -597,8 +613,9 @@ private fun BoxScope.PlayerOverlays(
         Box(Modifier.fillMaxSize().then(underMenu)) {
             if (!overError) {
                 val titleBottom = topReach?.let { it.bottom + videoTop.toFloat() } ?: 0f
-                // Plebz: under the player's islands the shading stays as it was (the user's call 2026-12-22: Plebz's look is kept).
-                Box(Modifier.fillMaxSize().beyond(videoInsets).scrim(state.hdrPicture, titleBottom, tv = formFactor == FormFactor.TV && !playerIslands()))
+                // Plebz: the player's islands have a light shading of their own, the same over an HDR picture (the user 2026-12-31).
+                val shade = if (playerIslands()) Modifier.islandShade() else Modifier.scrim(state.hdrPicture, titleBottom, tv = formFactor == FormFactor.TV)
+                Box(Modifier.fillMaxSize().beyond(videoInsets).then(shade))
             }
             PlayerTopBar(
                 state = state,

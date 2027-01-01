@@ -253,6 +253,7 @@ fun LiveTvScreen(app: AppSession, modifier: Modifier = Modifier) {
                                 onHideChannel = { channel ->
                                     store.setChannelHidden(liveTvLayoutChannelKey(channel), hidden = true, notifyName = channel.displayName)
                                 },
+                                movesAcrossGroups = ui.favoritesShown,
                                 band = if (showsBand) ({ airing -> PlebzGuidePreviewBand(app, airing, clock24) }) else null,
                                 timeTrailing = if (groupByTime) ({ GroupMenuChip(ui, hideCountryPrefix, store::selectGroup) }) else null,
                             )

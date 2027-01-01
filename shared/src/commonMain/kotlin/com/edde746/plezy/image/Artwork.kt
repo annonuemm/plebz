@@ -276,6 +276,10 @@ fun servableLogoAddress(logo: String, pixels: Double): String {
     return if (width == asked) logo else "${match.groupValues[1]}${width}px-$name"
 }
 
+/** Plebz: [logo] without the width [servableLogoAddress] picks: the same logo, however large it is drawn. */
+internal fun anyWidthLogoAddress(logo: String): String =
+    if ("wikimedia.org" in logo) WIKIMEDIA_THUMB.replace(logo) { "${it.groupValues[1]}${it.groupValues[3]}" } else logo
+
 private val TMDB_PICTURE = Regex("""^(https?://image\.tmdb\.org/t/p/)(original|w\d+)(/[^/?#]+\.(?:jpe?g|png|webp))$""", RegexOption.IGNORE_CASE)
 
 /** Plebz: widths TMDB's image server renders any of its pictures at, below the original. */

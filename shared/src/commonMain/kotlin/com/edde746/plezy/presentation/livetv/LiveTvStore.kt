@@ -18,6 +18,8 @@ import com.edde746.plezy.livetv.filterLiveTvChannelsForFavorites
 import com.edde746.plezy.livetv.groupLiveTvChannelsBySource
 import com.edde746.plezy.livetv.liveTvDvr
 import com.edde746.plezy.livetv.liveTvLayoutChannelKey
+import com.edde746.plezy.livetv.liveTvLayoutGroupKey
+import com.edde746.plezy.livetv.liveTvManagedChannelsInGroup
 import com.edde746.plezy.livetv.liveTvNonEmpty
 import com.edde746.plezy.livetv.liveTvProgramMatchesChannel
 import com.edde746.plezy.livetv.scopeKey
@@ -293,6 +295,39 @@ class LiveTvStore(
         updateChannelLayout(channelLayout.withChannelOrder(groupKey, order))
         publish()
     }
+
+    /**
+     * [channel] was moved in the guide: [order] is the channels it moved among as they stand now. With the favourites shown
+     * it is their order, else its group's; each of the others keeps its place, those hidden from the guide too.
+     */
+    fun moveChannel(channel: LiveTvChannel, order: List<LiveTvChannel>) {
+        // Shown again whatever comes of it: the guide already stands in the new order.
+        pushedGuide = null
+        if (favoritesShown) {
+            enqueueFavoriteMutation {
+                val byKey = favorites.associateBy { it.stableKey }
+                val moved = order.mapNotNull { byKey[favoriteChannelKey(sourceFor(it), it.key)] }
+                favorites = inNewOrder(favorites, moved) { it.stableKey }
+                reordered = true
+            }
+            publish()
+            return
+        }
+        val group = liveTvLayoutGroupKey(channel)
+        val all = liveTvManagedChannelsInGroup(rawChannels, group, channelLayout).map(::liveTvLayoutChannelKey)
+        setChannelOrder(group, inNewOrder(all, order.map(::liveTvLayoutChannelKey)) { it })
+    }
+
+    /** [list] with the places [moved] holds in it filled in [moved]'s order. */
+    private fun <T> inNewOrder(list: List<T>, moved: List<T>, key: (T) -> String): List<T> {
+        val keys = moved.mapTo(HashSet(), key)
+        if (list.count { key(it) in keys } != moved.size) return list
+        val next = moved.iterator()
+        return list.map { if (key(it) in keys) next.next() else it }
+    }
+
+    /** The guide shows the favourites, in their order. */
+    private val favoritesShown: Boolean get() = favoritesOnly && favoritesLoaded
 
     fun resetChannelLayout() {
         updateChannelLayout(LiveTvChannelLayout.EMPTY)
@@ -942,6 +977,7 @@ class LiveTvStore(
                 null
             },
             favoritesOnly = favoritesOnly,
+            favoritesShown = favoritesShown,
             channels = channels,
             favoriteChannelKeys = channels.filter(::isFavorite).mapTo(HashSet()) { it.scopeKey },
             search = search?.let(::searchState),

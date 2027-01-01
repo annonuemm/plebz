@@ -26,6 +26,9 @@ import com.edde746.plezy.livetv.LiveTvProgram
  * @param scroll the last scroll the guide asked for: the UI performs each [GuideScroll.id] once.
  * @param focusRequest bumped when the guide wants the platform's focus (a search jump, a closed menu); in keyboard or
  *   D-pad mode the UI moves its focus to the guide.
+ * @param topRequest Plebz: bumped when the cursor went to the first channel without a key's move (another group, the way in
+ *   from the page's top): the UI shows the list from its top, at once.
+ * @param lifted Plebz: the channel (its [GuideRow.Channel.channelIndex]) picked up to be moved ([GuideStore.liftChannel]).
  */
 data class GuideUiState(
     val windowStart: Long = 0,
@@ -44,6 +47,8 @@ data class GuideUiState(
     val channelMenu: Int? = null,
     val scroll: GuideScroll? = null,
     val focusRequest: Int = 0,
+    val topRequest: Int = 0,
+    val lifted: Int? = null,
 ) {
     val showsFullSpinner: Boolean get() = isLoading && !hasLoadedOnce
     val showsReloadOverlay: Boolean get() = isLoading && hasLoadedOnce
@@ -186,6 +191,9 @@ sealed interface GuideHorizontalScroll {
     data class ToProgram(val left: Double) : GuideHorizontalScroll
 }
 
+/** Plebz: where a channel stands among the [count] it can be moved among. */
+data class GuideChannelPlace(val position: Int, val count: Int)
+
 /** What the guide asks of the Live TV screen. */
 sealed interface GuideEvent {
     /** Tune [channel]. */
@@ -196,6 +204,9 @@ sealed interface GuideEvent {
 
     /** Add [channel] to the favourites, or take it off. */
     data class ToggleFavorite(val channel: LiveTvChannel) : GuideEvent
+
+    /** Plebz: [channel] was moved: [order] is the channels it moved among, itself with them, as they stand now. */
+    data class MoveChannel(val channel: LiveTvChannel, val order: List<LiveTvChannel>) : GuideEvent
 
     /** Left or Back out of the guide: the side navigation. */
     data object Back : GuideEvent

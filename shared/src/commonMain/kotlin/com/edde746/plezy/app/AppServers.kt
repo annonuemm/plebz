@@ -163,7 +163,17 @@ class AppServers internal constructor(
     fun iptvLoader() = IptvLoader(graph.http, localFiles = iptvLocalFiles)
     private val iptvReloadCounter = MutableStateFlow(0)
     val iptvReloadGeneration: StateFlow<Int> = iptvReloadCounter.asStateFlow()
-    private val publicLogoIndex = com.edde746.plezy.iptv.PublicLogoIndex(graph.http, graph.clock)
+    private val publicLogoIndex = com.edde746.plezy.iptv.PublicLogoIndex(
+        graph.http,
+        graph.clock,
+        com.edde746.plezy.image.PlebzTextFile(graph.filesDirectory, "channel_logo_list.txt"),
+        scope,
+    )
+
+    init {
+        // Plebz: which of a channel's logos loads, over the app's restarts.
+        com.edde746.plezy.image.ChannelLogoChain.shared.rememberIn(com.edde746.plezy.image.PlebzTextFile(graph.filesDirectory, "channel_logos.txt"), scope)
+    }
     val iptvLiveTv = IptvLiveTvSources(
         sources = iptvSources,
         catalog = iptvLoader(),

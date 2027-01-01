@@ -288,6 +288,7 @@ fun RemoteImage(
                     loaded = it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Loading && it.painter != null
                     opaque = it is AsyncImagePainter.State.Success && it.result.image.opaque
                     if (it is AsyncImagePainter.State.Success) {
+                        if (shown.server == null) ChannelLogoChain.shared.markLoaded(shown.path)
                         onResult?.invoke(shown, true)
                         if (onAspect != null) {
                             val image = it.result.image

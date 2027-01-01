@@ -147,6 +147,7 @@ import com.edde746.plezy.ui.menu.anchorsMenus
 import com.edde746.plezy.ui.navigation.NavigationBackdrop
 import com.edde746.plezy.ui.navigation.clipToNavigation
 import com.edde746.plezy.ui.probe.layoutProbe
+import com.edde746.plezy.ui.focus.rememberPlebzRowReturn
 import com.edde746.plezy.ui.theme.LocalPlezyColors
 import com.edde746.plezy.ui.theme.LocalPlezyDimens
 import com.edde746.plezy.ui.theme.PlezyColors
@@ -235,16 +236,22 @@ internal fun PlebzDetailTvPage(
         else -> sectionKey
     }
 
+    val rowReturn = rememberPlebzRowReturn()
+
     fun targetKeyForSection(sectionKey: String): String? = when (sectionKey) {
         HERO_STOP -> PLAY_KEY
         "seasons" -> state.seasons.getOrNull(state.selectedSeason)?.let { seasonFocusKey(it.id) }
         "episodes" -> activeEpisodeId?.let(::episodeFocusKey)
-        "extras" -> state.extras.firstOrNull()?.let { "extra/${it.id}" }
-        "cast" -> if (state.cast.isNotEmpty()) "cast/0" else null
+        "extras" -> rowReturn.card(sectionKey) { key -> state.extras.any { "extra/${it.id}" == key } }
+            ?: state.extras.firstOrNull()?.let { "extra/${it.id}" }
+        "cast" -> rowReturn.card(sectionKey) { key -> state.cast.indices.any { "cast/$it" == key } }
+            ?: if (state.cast.isNotEmpty()) "cast/0" else null
         "info" -> INFO_KEY
         else -> sectionKey.takeIf { it.startsWith("hub:") }?.removePrefix("hub:")?.let { hubId ->
             val hub = state.related.firstOrNull { it.id == hubId }
-            hub?.items?.firstOrNull()?.let { "${hub.id}/${it.id}" } ?: hub?.let { "seeAll:${it.id}" }
+            hub?.let { rowReturn.card(sectionKey) { key -> key == "seeAll:${hub.id}" || hub.items.any { "${hub.id}/${it.id}" == key } } }
+                ?: hub?.items?.firstOrNull()?.let { "${hub.id}/${it.id}" }
+                ?: hub?.let { "seeAll:${it.id}" }
         }
     }
 
@@ -271,6 +278,7 @@ internal fun PlebzDetailTvPage(
         // Plebz: where focus is now, for a handover that fails (the page goes back there instead of showing a stop
         // that holds no focus).
         val from = stop
+        rowReturn.leave(from, focus.focusedKey)
         val targetStop = stopForSection(sectionKey)
         val sectionIndex = sections.indexOf(sectionKey)
         val targetKey = targetKeyForSection(sectionKey)
